@@ -20,7 +20,10 @@ export type NotificationType =
   | "payment_rejected"
   | "order_delivered"
   // account milestones
-  | "account_verified";
+  | "account_verified"
+  // support tickets
+  | "new_ticket"
+  | "ticket_reply";
 
 interface NotificationInput {
   userId: string;

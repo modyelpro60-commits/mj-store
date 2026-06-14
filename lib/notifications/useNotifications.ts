@@ -20,6 +20,9 @@ export function useNotifications() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [unreadCount,   setUnreadCount]   = useState(0);
   const [loading,       setLoading]       = useState(false);
+  // True only AFTER the first successful fetch — lets consumers (sound) seed
+  // their "seen" baseline on real data instead of the empty initial render.
+  const [loaded,        setLoaded]        = useState(false);
 
   const pollRef      = useRef<ReturnType<typeof setInterval> | null>(null);
   const channelRef   = useRef<ReturnType<typeof supabase.channel> | null>(null);
@@ -82,7 +85,7 @@ export function useNotifications() {
     // Initial load
     setLoading(true);
     void loadNotifications().finally(() => {
-      if (mountedRef.current) setLoading(false);
+      if (mountedRef.current) { setLoading(false); setLoaded(true); }
     });
 
     // Realtime subscription ─ uses anon client with auth header
@@ -120,5 +123,5 @@ export function useNotifications() {
     };
   }, [accessToken, profile?.id, loadNotifications]);
 
-  return { notifications, unreadCount, loading, markRead, markAllRead, reload: loadNotifications };
+  return { notifications, unreadCount, loading, loaded, markRead, markAllRead, reload: loadNotifications };
 }

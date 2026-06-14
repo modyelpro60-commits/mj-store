@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback } from "react";
-import { Bell, BellOff, Play, Volume2, VolumeX } from "lucide-react";
-import { useNotificationSound } from "../../lib/sounds/useNotificationSound";
+import { Bell, BellOff, Music2, Play, Volume2, VolumeX } from "lucide-react";
+import { useNotificationSound, NOTIFICATION_SOUND_CHOICES } from "../../lib/sounds/useNotificationSound";
 
 /**
  * NotificationSoundToggle
@@ -19,7 +19,12 @@ export default function NotificationSoundToggle({
 }: {
   variant?: "card" | "inline";
 }) {
-  const { enabled, setEnabled, playNotification, playMessage } = useNotificationSound();
+  const {
+    enabled, setEnabled,
+    volume, setVolume,
+    sound, setSound,
+    playNotification, playMessage, playTest,
+  } = useNotificationSound();
 
   /** Warm up the AudioContext then invoke `play` */
   function withWarmup(play: () => void) {
@@ -39,6 +44,7 @@ export default function NotificationSoundToggle({
 
   const testNotif   = useCallback(() => withWarmup(playNotification), [playNotification]);
   const testMessage = useCallback(() => withWarmup(playMessage),      [playMessage]);
+  const testPreview = useCallback(() => withWarmup(playTest),         [playTest]);
 
   /* ── Inline variant (used inside NotificationBell footer) ── */
   if (variant === "inline") {
@@ -75,8 +81,9 @@ export default function NotificationSoundToggle({
 
   /* ── Card variant (used on account / settings page) ── */
   return (
-    <div className="rounded-3xl border border-white/[0.06] bg-zinc-900/40 p-5 space-y-4">
-      {/* Header */}
+    <div className="rounded-3xl border border-white/[0.06] bg-zinc-900/40 p-5 space-y-5">
+
+      {/* ── Header row: icon + title + master toggle ── */}
       <div className="flex items-center gap-3">
         <div className={[
           "grid h-9 w-9 place-items-center rounded-xl border transition-colors",
@@ -92,7 +99,7 @@ export default function NotificationSoundToggle({
             {enabled ? "Playing sounds for new notifications" : "All notification sounds muted"}
           </p>
         </div>
-        {/* Toggle switch */}
+        {/* Master on/off toggle switch */}
         <button
           type="button"
           role="switch"
@@ -114,8 +121,69 @@ export default function NotificationSoundToggle({
         </button>
       </div>
 
-      {/* Sound type descriptions */}
-      <div className="space-y-2">
+      {/* ── Volume slider ── */}
+      <div className={`space-y-2 transition-opacity duration-200 ${enabled ? "opacity-100" : "opacity-30 pointer-events-none"}`}>
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            {volume === 0
+              ? <VolumeX className="h-3.5 w-3.5 text-zinc-500" />
+              : <Volume2 className="h-3.5 w-3.5 text-purple-400" />}
+            <span className="text-[11px] font-bold text-zinc-400">Volume</span>
+          </div>
+          <span className="text-[11px] font-black text-zinc-500 tabular-nums">
+            {Math.round(volume * 100)}%
+          </span>
+        </div>
+        <div className="relative flex items-center">
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={volume}
+            onChange={(e) => setVolume(parseFloat(e.target.value))}
+            className="w-full h-1.5 appearance-none rounded-full bg-zinc-700 outline-none cursor-pointer
+              [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4
+              [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-purple-500
+              [&::-webkit-slider-thumb]:shadow-[0_0_8px_rgba(168,85,247,0.5)]
+              [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white/20
+              [&::-moz-range-thumb]:h-4 [&::-moz-range-thumb]:w-4 [&::-moz-range-thumb]:rounded-full
+              [&::-moz-range-thumb]:bg-purple-500 [&::-moz-range-thumb]:border-0"
+            style={{
+              background: `linear-gradient(to right, rgb(147,51,234) ${volume * 100}%, rgb(63,63,70) ${volume * 100}%)`,
+            }}
+          />
+        </div>
+      </div>
+
+      {/* ── Sound selector ── */}
+      <div className={`space-y-2 transition-opacity duration-200 ${enabled ? "opacity-100" : "opacity-30 pointer-events-none"}`}>
+        <div className="flex items-center gap-2">
+          <Music2 className="h-3.5 w-3.5 text-purple-400" />
+          <span className="text-[11px] font-bold text-zinc-400">Sound Style</span>
+        </div>
+        <div className="grid grid-cols-4 gap-1.5">
+          {NOTIFICATION_SOUND_CHOICES.map(({ key, label }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => { setSound(key); testPreview(); }}
+              className={[
+                "rounded-xl border px-2 py-2 text-[11px] font-bold transition-all text-center",
+                sound === key
+                  ? "border-purple-500/50 bg-purple-500/15 text-purple-300 shadow-[0_0_10px_rgba(168,85,247,0.2)]"
+                  : "border-white/[0.06] bg-zinc-800/50 text-zinc-500 hover:border-white/[0.12] hover:text-zinc-300",
+              ].join(" ")}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="text-[10px] text-zinc-700">Tap a style to preview it</p>
+      </div>
+
+      {/* ── Sound type test buttons ── */}
+      <div className={`space-y-2 transition-opacity duration-200 ${enabled ? "opacity-100" : "opacity-30 pointer-events-none"}`}>
         <div className="flex items-center justify-between rounded-xl border border-white/[0.04] bg-zinc-950/40 px-3.5 py-2.5">
           <div className="flex items-center gap-2.5">
             <div className="h-6 w-6 grid place-items-center rounded-lg bg-amber-500/10 border border-amber-500/20">
@@ -160,8 +228,8 @@ export default function NotificationSoundToggle({
       </div>
 
       <p className="text-[10px] text-zinc-700 leading-relaxed">
-        Setting is saved locally in your browser. Sounds only play when a new notification arrives —
-        never for notifications loaded on page refresh.
+        Settings are saved in your browser. Sounds only play when a genuinely new notification
+        arrives — never on page refresh, route change, or reconnect.
       </p>
     </div>
   );

@@ -52,24 +52,24 @@ function toStatus(value: string | null): StatusOption | null {
   return normalized as StatusOption;
 }
 
-// DB currently stores legacy role "customer". Map it to UI/API "user".
+// Normalize a raw DB role string to the canonical RoleOption.
+// Handles legacy values ("customer", "member") that existed before migration
+// 20260611/20260612 backfilled all rows to "user". Kept as a safety net.
 function mapRoleFromDb(dbRole: string | null): RoleOption {
   if (!dbRole) return "user";
   const normalized = dbRole.trim().toLowerCase();
 
-  if (normalized === "customer") return "user";
-  if (normalized === "member") return "user";
+  if (normalized === "customer") return "user"; // pre-migration safeguard
+  if (normalized === "member") return "user";   // pre-migration safeguard
   if (ROLE_OPTIONS.includes(normalized as RoleOption)) return normalized as RoleOption;
 
   return "user";
 }
 
+// Map a canonical RoleOption to the value stored in the DB.
+// The DB has stored "user" since migration 20260611 — never "customer".
 function mapRoleToDb(role: RoleOption): string {
-  // "owner" is stored directly
-  if (role === "owner") return "owner";
-  // Legacy DB uses "customer" for user role.
-  if (role === "user") return "customer";
-  return role;
+  return role; // 1-to-1: "user" → "user", "admin" → "admin", etc.
 }
 
 export async function GET(req: Request) {

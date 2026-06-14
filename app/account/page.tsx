@@ -7,12 +7,16 @@ import Link from "next/link";
 import {
   ArrowLeft,
   ArrowRight,
+  AtSign,
   CheckCircle2,
   ClipboardList,
   Clock3,
   Crown,
   DollarSign,
+  Globe,
   Layers,
+  Bell,
+  Headphones,
   LoaderCircle,
   MessageCircle,
   Package,
@@ -238,7 +242,7 @@ function ActivityTimeline({
 ═══════════════════════════════════════════════════════ */
 export default function AccountPage() {
   const router = useRouter();
-  const { profile, accessToken, role, status, isLoading } = useAuth();
+  const { profile, accessToken, role, status, isLoading, reloadProfile } = useAuth();
   const { translate } = useLanguage();
 
   useEffect(() => {
@@ -267,6 +271,17 @@ export default function AccountPage() {
   const [accountStats, setAccountStats] = useState<
     { orders: number; completed: number; total_spent: number; first_order_at: string | null; last_order_at: string | null; level: string } | null
   >(null);
+
+  // Username / Public Profile (Phase 2)
+  const [usernameInput, setUsernameInput]   = useState("");
+  const [usernameLoading, setUsernameLoading] = useState(false);
+  const [usernameError, setUsernameError]   = useState<string | null>(null);
+  const [usernameSaved, setUsernameSaved]   = useState(false);
+
+  // Sync input from profile once loaded
+  useEffect(() => {
+    if (profile?.username) setUsernameInput(profile.username);
+  }, [profile?.username]);
 
   useEffect(() => {
     if (!accessToken) return;
@@ -306,6 +321,38 @@ export default function AccountPage() {
   const nextLevel       = nextCustomerLevel(customerLevel.key);
   // Levels are completed-orders based: progress uses completed count.
   const levelPct        = Math.round(levelProgress(statCompleted, undefined) * 100);
+
+  /* ── Save username ── */
+  async function handleSaveUsername() {
+    const val = usernameInput.trim();
+    if (!val || !accessToken) return;
+    setUsernameLoading(true);
+    setUsernameError(null);
+    setUsernameSaved(false);
+    try {
+      const res = await fetch("/api/profile/username", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ username: val }),
+      });
+      const j = await res.json();
+      if (j.success) {
+        setUsernameInput(j.username);
+        setUsernameSaved(true);
+        await reloadProfile();
+        setTimeout(() => setUsernameSaved(false), 3500);
+      } else {
+        setUsernameError(j.error ?? "Failed to save username.");
+      }
+    } catch {
+      setUsernameError("Network error. Please try again.");
+    } finally {
+      setUsernameLoading(false);
+    }
+  }
 
   /* ── Loading ── */
   if (isLoading) {
@@ -670,14 +717,142 @@ export default function AccountPage() {
         </div>
 
         {/* ══════════════════════════════════
-            6. RECENT ACTIVITY — full width
+            6. PUBLIC PROFILE / USERNAME
+        ══════════════════════════════════ */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.22 }}
+          className="rounded-3xl border border-white/[0.06] bg-zinc-900/40 p-5"
+        >
+          {/* Section header */}
+          <div className="flex items-center gap-2.5 mb-4">
+            <div className="grid h-7 w-7 place-items-center rounded-lg border border-purple-500/20 bg-purple-500/10">
+              <Globe className="h-3.5 w-3.5 text-purple-400" />
+            </div>
+            <p className="text-sm font-black text-white">Public Profile</p>
+          </div>
+
+          <p className="mb-4 text-[12px] leading-relaxed text-zinc-500">
+            Claim a username to get a shareable public profile visible to everyone.
+            It shows your loyalty level, badges, and latest reviews — no private data is exposed.
+          </p>
+
+          {/* Active profile link */}
+          {profile?.username && (
+            <Link
+              href={`/profile/${profile.username}`}
+              target="_blank"
+              className="mb-4 flex items-center justify-between rounded-2xl border border-emerald-500/20 bg-emerald-500/[0.06] px-4 py-3 text-sm text-emerald-300 transition hover:border-emerald-400/30 hover:bg-emerald-500/10"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <AtSign className="h-4 w-4 shrink-0" />
+                <span className="truncate font-bold">profile/{profile.username}</span>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 ml-2" />
+            </Link>
+          )}
+
+          {/* Username input + save */}
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              {/* Input */}
+              <div className="relative flex-1">
+                <div className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center">
+                  <AtSign className="h-3.5 w-3.5 text-zinc-600" />
+                </div>
+                <input
+                  type="text"
+                  value={usernameInput}
+                  onChange={(e) => {
+                    setUsernameInput(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""));
+                    setUsernameError(null);
+                    setUsernameSaved(false);
+                  }}
+                  placeholder="your_username"
+                  maxLength={30}
+                  disabled={usernameLoading}
+                  className="w-full rounded-xl border border-white/[0.08] bg-zinc-900/70 pl-9 pr-4 py-2.5 text-sm font-semibold text-white placeholder:text-zinc-700 focus:border-purple-500/40 focus:outline-none focus:ring-1 focus:ring-purple-500/20 transition disabled:opacity-50"
+                />
+              </div>
+
+              {/* Save button */}
+              <button
+                onClick={handleSaveUsername}
+                disabled={
+                  usernameLoading ||
+                  !usernameInput.trim() ||
+                  usernameInput.trim().length < 3 ||
+                  usernameInput.trim() === (profile?.username ?? "")
+                }
+                className="flex shrink-0 items-center gap-2 rounded-xl border border-purple-500/30 bg-purple-500/15 px-4 py-2.5 text-sm font-bold text-purple-200 transition hover:bg-purple-500/25 hover:border-purple-400/40 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {usernameLoading ? (
+                  <LoaderCircle className="h-4 w-4 animate-spin" />
+                ) : usernameSaved ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                ) : (
+                  <Globe className="h-4 w-4" />
+                )}
+                <span>
+                  {usernameLoading
+                    ? "Saving…"
+                    : usernameSaved
+                    ? "Saved!"
+                    : profile?.username
+                    ? "Update"
+                    : "Claim"}
+                </span>
+              </button>
+            </div>
+
+            {/* Hint text */}
+            <p className="text-[11px] text-zinc-700">
+              3–30 characters · lowercase letters, numbers,{" "}
+              <code className="rounded bg-zinc-800/80 px-1 text-zinc-500">_</code> and{" "}
+              <code className="rounded bg-zinc-800/80 px-1 text-zinc-500">-</code> only
+            </p>
+
+            {/* Error */}
+            {usernameError && (
+              <motion.p
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="text-[12px] font-semibold text-red-400"
+              >
+                ⚠ {usernameError}
+              </motion.p>
+            )}
+
+            {/* Success */}
+            {usernameSaved && (
+              <motion.p
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="text-[12px] font-semibold text-emerald-400"
+              >
+                ✓ Username saved! Your public profile is now live at{" "}
+                <Link
+                  href={`/profile/${usernameInput}`}
+                  target="_blank"
+                  className="underline underline-offset-2 hover:text-emerald-300"
+                >
+                  /profile/{usernameInput}
+                </Link>
+              </motion.p>
+            )}
+          </div>
+        </motion.div>
+
+        {/* ══════════════════════════════════
+            7. RECENT ACTIVITY — full width
             Only shown when the user has orders
         ══════════════════════════════════ */}
         {allOrders.length > 0 && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.22 }}
+            transition={{ duration: 0.4, delay: 0.26 }}
             className="rounded-3xl border border-white/[0.06] bg-zinc-900/40 p-5"
           >
             <div className="flex items-center gap-2 mb-5">
@@ -691,12 +866,12 @@ export default function AccountPage() {
         )}
 
         {/* ══════════════════════════════════
-            7. QUICK ACTIONS — horizontal pills
+            8. QUICK ACTIONS — horizontal pills
         ══════════════════════════════════ */}
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4, delay: 0.26 }}
+          transition={{ duration: 0.4, delay: 0.30 }}
           className="rounded-3xl border border-white/[0.06] bg-zinc-900/40 p-5"
         >
           <p className="text-[10px] font-black uppercase tracking-widest text-zinc-600 mb-4">
@@ -711,6 +886,24 @@ export default function AccountPage() {
             >
               <MessageCircle className="h-4 w-4" />
               {translate("account.chatsAndSupport")}
+            </Link>
+
+            {/* Notification Center */}
+            <Link
+              href="/notifications"
+              className="inline-flex items-center gap-2 rounded-2xl border border-white/[0.08] bg-zinc-800/50 px-4 py-2.5 text-sm font-semibold text-zinc-300 transition hover:border-purple-500/20 hover:bg-purple-500/[0.06] hover:text-white"
+            >
+              <Bell className="h-4 w-4" />
+              {translate("account.notificationCenter")}
+            </Link>
+
+            {/* Support Tickets */}
+            <Link
+              href="/support"
+              className="inline-flex items-center gap-2 rounded-2xl border border-violet-500/25 bg-violet-500/10 px-4 py-2.5 text-sm font-semibold text-violet-200 transition hover:bg-violet-500/20 hover:border-violet-400/35"
+            >
+              <Headphones className="h-4 w-4" />
+              {translate("account.supportTickets")}
             </Link>
 
             {/* Browse Products */}

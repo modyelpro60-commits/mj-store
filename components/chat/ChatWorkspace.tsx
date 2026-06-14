@@ -452,7 +452,6 @@ export default function ChatWorkspace({
   const [timelineOpen, setTimelineOpen] = useState(true);
   const [sidePanelOpen,setSidePanelOpen]= useState(false);
   const [mobileActions,setMobileActions]= useState(false);
-  const [prevMsgCount, setPrevMsgCount] = useState(0);
 
   /* ── Refs ── */
   const messagesRef   = useRef<HTMLDivElement>(null);
@@ -463,6 +462,11 @@ export default function ChatWorkspace({
   const lastReadId    = useRef<number>(0);
   const activeRef     = useRef<string | null>(null);
   const handledInitial= useRef<string | null>(null);
+  // Sound: only play for a genuinely NEW message (higher id, not own/system).
+  // The first load of each room seeds a silent baseline so opening a room,
+  // refreshing, reconnecting, or re-fetching unchanged data never plays.
+  const soundSeenIdRef       = useRef<number>(0);
+  const soundBaselineRoomRef = useRef<string | null>(null);
   activeRef.current   = activeRoomId;
 
   /* ── Sound & typing ── */
@@ -501,16 +505,6 @@ export default function ChatWorkspace({
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomMeta.closing, roomMeta.clearAt]);
-
-  /* ── Play sound on new incoming messages ── */
-  useEffect(() => {
-    if (messages.length > prevMsgCount && prevMsgCount > 0) {
-      const latest = messages[messages.length - 1];
-      if (latest && !latest.isOwn && !latest.isSystem) playIncoming();
-    }
-    setPrevMsgCount(messages.length);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages.length]);
 
   /* ── Auto-resize textarea ── */
   useEffect(() => {
@@ -563,6 +557,21 @@ export default function ChatWorkspace({
       const d = await res.json();
       if (d.success) {
         const incoming: Message[] = d.data ?? [];
+
+        // ── Sound: play ONLY for genuinely new messages (id-based, baseline-anchored) ──
+        const maxId = incoming.reduce((m, x) => Math.max(m, x.id), 0);
+        if (soundBaselineRoomRef.current !== roomId) {
+          // First load of this room (open/switch/refresh/reconnect) → silent baseline
+          soundBaselineRoomRef.current = roomId;
+          soundSeenIdRef.current = maxId;
+        } else {
+          const hasNew = incoming.some(
+            (x) => x.id > soundSeenIdRef.current && !x.isOwn && !x.isSystem
+          );
+          if (maxId > soundSeenIdRef.current) soundSeenIdRef.current = maxId;
+          if (hasNew) playIncoming();
+        }
+
         setMessages(incoming);
         if (d.room) setRoomMeta(d.room);
         const newest = incoming[incoming.length - 1];
@@ -573,7 +582,7 @@ export default function ChatWorkspace({
       }
     } catch {}
     if (!silent) setMsgsLoading(false);
-  }, [accessToken, hdrs, markRead]);
+  }, [accessToken, hdrs, markRead, playIncoming]);
 
   /* ── Init ── */
   useEffect(() => {

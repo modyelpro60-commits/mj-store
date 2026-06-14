@@ -10,11 +10,17 @@ import {
   useState,
 } from "react";
 import { useRouter } from "next/navigation";
-import { createClient, type Session } from "@supabase/supabase-js";
+import { type Session } from "@supabase/supabase-js";
 import {
   type PermissionKey,
   defaultRoleHasPermission,
 } from "../../lib/rbac/permissions";
+import { getSupabaseBrowserClient } from "../../lib/supabase-browser";
+
+// Module-level singleton reference — created once per browser tab.
+// Defined outside the component so React Strict Mode double-mount and
+// Fast Refresh do NOT create a second GoTrueClient.
+const supabase = getSupabaseBrowserClient();
 
 type AuthProfile = {
   id: string;
@@ -27,6 +33,7 @@ type AuthProfile = {
   phone_verified?: boolean | null;
   verified?: boolean | null;
   vip_tier?: string | null;
+  username?: string | null;
   permissions?: PermissionKey[];
 };
 
@@ -56,13 +63,6 @@ function normalizeRole(role: unknown): string | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-
-  const supabase = useMemo(() => {
-    return createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-  }, []);
 
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<AuthProfile | null>(null);

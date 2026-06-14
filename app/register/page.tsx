@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { createClient } from "@supabase/supabase-js";
+import { getSupabaseBrowserClient } from "../../lib/supabase-browser";
 import {
   ArrowRight,
   Check,
@@ -16,11 +16,6 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useLanguage } from "../../lib/i18n/LanguageProvider";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -114,7 +109,7 @@ export default function RegisterPage() {
         setCreating(false);
         return;
       }
-      const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+      const { error: signInErr } = await getSupabaseBrowserClient().auth.signInWithPassword({ email, password });
       if (signInErr) {
         toast.success(translate("register.toast.signInAfterCreate"));
         router.push("/login");

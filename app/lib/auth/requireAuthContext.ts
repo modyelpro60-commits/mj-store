@@ -34,7 +34,8 @@ function normalizeRole(value: unknown): UserRole {
   if (typeof value !== "string") return "user";
   const normalized = value.trim().toLowerCase();
 
-  // Legacy values
+  // Pre-migration safeguards — DB backfilled to "user" in migration 20260611.
+  // Kept so stale tokens / edge-case rows never break auth.
   if (normalized === "customer") return "user";
   if (normalized === "member") return "user";
 

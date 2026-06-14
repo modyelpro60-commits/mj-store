@@ -3,15 +3,10 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { createClient } from "@supabase/supabase-js";
 import { LoaderCircle, ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import { useLanguage } from "../../lib/i18n/LanguageProvider";
-
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-);
+import { getSupabaseBrowserClient } from "../../lib/supabase-browser";
 
 type AccountStatusParam = "suspended" | "banned" | null;
 
@@ -58,6 +53,7 @@ export default function LoginPage() {
     setError(null);
 
     try {
+      const supabase = getSupabaseBrowserClient();
       const { data: signInData, error: signInError } =
         await supabase.auth.signInWithPassword({
           email,

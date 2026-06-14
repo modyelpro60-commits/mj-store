@@ -53,6 +53,10 @@ export const PERMISSION_KEYS = [
   "view_dashboard",
   "export_reports",
 
+  // Cosmetics
+  "manage_frames",
+  "manage_badges",
+
   // System — shared
   "view_logs",
   "manage_roles",
@@ -105,6 +109,7 @@ const MODERATOR_PERMISSIONS = new Set<PermissionKey>([
   "view_payment_methods",
   "view_analytics", "view_dashboard",
   "view_logs",
+  "manage_frames", "manage_badges",
 ]);
 
 const HELPER_PERMISSIONS = new Set<PermissionKey>([
@@ -123,7 +128,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<string, Set<PermissionKey>> = {
   moderator: MODERATOR_PERMISSIONS,
   helper:    HELPER_PERMISSIONS,
   user:      USER_PERMISSIONS,
-  customer:  USER_PERMISSIONS, // legacy alias
+  customer:  USER_PERMISSIONS, // pre-migration safeguard — DB no longer stores this value
 };
 
 /**

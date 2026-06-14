@@ -9,10 +9,12 @@ import {
   useDragControls,
 } from "framer-motion";
 import {
+  ArrowRight,
   Bell,
   BellOff,
   CheckCheck,
   CheckCircle,
+  Headphones,
   LoaderCircle,
   MessageSquare,
   Package,
@@ -25,6 +27,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import Link from "next/link";
 import { useNotifications, type AppNotification } from "../../lib/notifications/useNotifications";
 import { useNotificationSound } from "../../lib/sounds/useNotificationSound";
 import NotificationSoundToggle from "./NotificationSoundToggle";
@@ -71,6 +74,8 @@ const TYPE_META: Record<string, { icon: React.ElementType; color: string; dot: s
   payment_rejected:  { icon: XCircle,       color: "text-red-400",     dot: "bg-red-400"     },
   order_delivered:   { icon: Truck,         color: "text-sky-400",     dot: "bg-sky-400"     },
   account_verified:  { icon: Sparkles,      color: "text-teal-400",    dot: "bg-teal-400"    },
+  new_ticket:        { icon: Headphones,    color: "text-violet-400",  dot: "bg-violet-400"  },
+  ticket_reply:      { icon: Headphones,    color: "text-violet-400",  dot: "bg-violet-400"  },
 };
 const DEFAULT_META = { icon: Bell, color: "text-white/40", dot: "bg-white/30" };
 
@@ -299,11 +304,25 @@ function PanelContent({
       </div>
 
       {/* ── STICKY FOOTER ── */}
-      <div className={`border-t border-white/[0.04] flex items-center justify-between gap-3 shrink-0 ${px} ${large ? "py-3" : "py-2.5"}`}>
-        <p className={`text-white/15 leading-none tabular-nums ${large ? "text-[11px]" : "text-[10px]"}`}>
-          {isEmpty ? translate("notifications.none") : `${sorted.length} ${sorted.length !== 1 ? translate("notifications.countPlural") : translate("notifications.countSingular")}`}
-        </p>
-        <NotificationSoundToggle variant="inline" />
+      <div className={`border-t border-white/[0.04] shrink-0 ${px}`}>
+        {/* See all link */}
+        <Link
+          href="/notifications"
+          onClick={onClose}
+          className={`group flex items-center justify-between border-b border-white/[0.03] text-white/25 transition-colors duration-150 hover:text-purple-300 ${large ? "py-3" : "py-2.5"}`}
+        >
+          <span className={`font-semibold ${large ? "text-[12px]" : "text-[11px]"}`}>
+            {translate("notifications.seeAll")}
+          </span>
+          <ArrowRight className={`transition-transform group-hover:translate-x-0.5 ${large ? "h-3.5 w-3.5" : "h-3 w-3"}`} />
+        </Link>
+        {/* Count + sound toggle */}
+        <div className={`flex items-center justify-between gap-3 ${large ? "py-3" : "py-2"}`}>
+          <p className={`text-white/12 leading-none tabular-nums ${large ? "text-[11px]" : "text-[10px]"}`}>
+            {isEmpty ? translate("notifications.none") : `${sorted.length} ${sorted.length !== 1 ? translate("notifications.countPlural") : translate("notifications.countSingular")}`}
+          </p>
+          <NotificationSoundToggle variant="inline" />
+        </div>
       </div>
     </>
   );
@@ -405,7 +424,7 @@ function MobileSheet({
 
 export default function NotificationBell() {
   const router = useRouter();
-  const { notifications, unreadCount, loading, markRead, markAllRead } = useNotifications();
+  const { notifications, unreadCount, loading, loaded, markRead, markAllRead } = useNotifications();
   const { processNotifications } = useNotificationSound();
   const { translate } = useLanguage();
 
@@ -425,10 +444,13 @@ export default function NotificationBell() {
     return () => window.removeEventListener("resize", check);
   }, []);
 
-  /* ── Sound on new notifications ── */
+  /* ── Sound on new notifications ──
+     Wait for the first real fetch (loaded) so the baseline is seeded from
+     actual data, never from the empty initial render (no sound on page load). */
   useEffect(() => {
+    if (!loaded) return;
     processNotifications(notifications);
-  }, [notifications, processNotifications]);
+  }, [notifications, loaded, processNotifications]);
 
   /* ── Desktop: close on outside click ── */
   useEffect(() => {

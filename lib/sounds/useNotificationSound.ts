@@ -3,43 +3,59 @@
 /**
  * useNotificationSound
  * ─────────────────────
- * Web Audio API-based notification sounds — no external files required.
+ * Web Audio API notification sounds (no external files).
  *
- * Two synthesized sounds:
- *  • playNotification() — two-tone ascending chime (Discord-style, A5→C#6)
- *  • playMessage()      — soft single descending ding (Slack-style)
+ *  • playNotification() — chime for orders/payments/tickets/etc.
+ *  • playMessage()      — soft ping for chat/support replies
+ *  • playTest()         — preview the chosen sound (ignores enabled + debounce)
+ *  • processNotifications(list) — id-seeded; seeds silently on first call,
+ *    then plays once per genuinely-new notification id.
  *
- * Optional override: place MP3 files at /public/sounds/notification.mp3
- * and /public/sounds/message.mp3. The hook will try them first and fall
- * back to synthesis if they are absent or fail to load.
- *
- * Smart de-duplication: processNotifications() seeds "seen" IDs on first
- * call (initial page load) so it never fires for old notifications.
+ * Settings (enabled / volume / sound) are persisted to localStorage and read
+ * FRESH at play time, so changing them in one place applies everywhere live.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-/* ─── Constants ─────────────────────────────────────────── */
-const STORAGE_KEY = "mj_notification_sounds";
+/* ─── Storage keys ──────────────────────────────────────── */
+const KEY_ENABLED = "mj_notification_sounds";
+const KEY_VOLUME  = "mj_notification_volume";
+const KEY_SOUND   = "mj_notification_sound";
 
-/** Types that trigger the softer message-ping instead of the chime */
-const MESSAGE_TYPES = new Set([
-  "new_message",
-  "support_reply",
-  "review_reply",
-]);
+const MESSAGE_TYPES = new Set(["new_message", "support_reply", "review_reply"]);
 
-/* ─── Helpers ────────────────────────────────────────────── */
+export type NotificationSoundChoice = "chime" | "ding" | "soft" | "pulse";
+
+export const NOTIFICATION_SOUND_CHOICES: { key: NotificationSoundChoice; label: string }[] = [
+  { key: "chime", label: "Chime" },
+  { key: "ding",  label: "Ding" },
+  { key: "soft",  label: "Soft" },
+  { key: "pulse", label: "Pulse" },
+];
+
+type Note = { freq: number; startOffset: number; attack: number; decay: number; vol: number };
+
+const SOUND_PRESETS: Record<NotificationSoundChoice, Note[]> = {
+  chime: [
+    { freq: 880,  startOffset: 0,    attack: 6, decay: 360, vol: 0.15 },
+    { freq: 1109, startOffset: 0.13, attack: 6, decay: 420, vol: 0.12 },
+  ],
+  ding: [
+    { freq: 988, startOffset: 0, attack: 5, decay: 320, vol: 0.16 },
+  ],
+  soft: [
+    { freq: 740, startOffset: 0,    attack: 8, decay: 380, vol: 0.13 },
+    { freq: 587, startOffset: 0.12, attack: 8, decay: 440, vol: 0.11 },
+  ],
+  pulse: [
+    { freq: 660, startOffset: 0,    attack: 4, decay: 140, vol: 0.14 },
+    { freq: 660, startOffset: 0.16, attack: 4, decay: 170, vol: 0.12 },
+  ],
+};
+
 type ACtx = AudioContext;
 
-/** Create a GainNode with a smooth bell-curve envelope */
-function bell(
-  ctx: ACtx,
-  startTime: number,
-  vol: number,
-  attackMs: number,
-  decayMs: number
-): GainNode {
+function bell(ctx: ACtx, startTime: number, vol: number, attackMs: number, decayMs: number): GainNode {
   const g = ctx.createGain();
   g.gain.setValueAtTime(0, startTime);
   g.gain.linearRampToValueAtTime(vol, startTime + attackMs / 1000);
@@ -47,7 +63,6 @@ function bell(
   return g;
 }
 
-/** Thin high-shelf filter for the "glassy" shimmer */
 function glassFilter(ctx: ACtx): BiquadFilterNode {
   const f = ctx.createBiquadFilter();
   f.type = "highshelf";
@@ -56,69 +71,83 @@ function glassFilter(ctx: ACtx): BiquadFilterNode {
   return f;
 }
 
-export interface SoundNotification {
-  id: number;
-  type: string;
+/* ─── Persistence helpers (read fresh at play time) ─────── */
+function readEnabled(): boolean {
+  try { return localStorage.getItem(KEY_ENABLED) !== "false"; } catch { return true; }
+}
+function readVolume(): number {
+  try {
+    const raw = parseFloat(localStorage.getItem(KEY_VOLUME) ?? "");
+    return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0.7;
+  } catch { return 0.7; }
+}
+function readSound(): NotificationSoundChoice {
+  try {
+    const raw = localStorage.getItem(KEY_SOUND);
+    return raw && raw in SOUND_PRESETS ? (raw as NotificationSoundChoice) : "chime";
+  } catch { return "chime"; }
 }
 
-/* ─── Main hook ──────────────────────────────────────────── */
+export interface SoundNotification { id: number; type: string; }
+
+/* ─── Main hook ─────────────────────────────────────────── */
 export function useNotificationSound() {
   const [enabled, setEnabledState] = useState(true);
+  const [volume,  setVolumeState]  = useState(0.7);
+  const [sound,   setSoundState]   = useState<NotificationSoundChoice>("chime");
 
-  /* Internal refs — safe across re-renders without triggering effects */
   const ctxRef         = useRef<ACtx | null>(null);
   const seenIdsRef     = useRef<Set<number>>(new Set());
   const initializedRef = useRef(false);
-  const lastPlayedAt   = useRef(0); // ms timestamp — debounce guard
+  const lastPlayedAt   = useRef(0);
 
-  /* ── Load preference from localStorage (client only) ── */
+  /* Load prefs */
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw !== null) setEnabledState(raw !== "false");
-    } catch {}
+    setEnabledState(readEnabled());
+    setVolumeState(readVolume());
+    setSoundState(readSound());
   }, []);
 
   function setEnabled(val: boolean) {
     setEnabledState(val);
-    try { localStorage.setItem(STORAGE_KEY, String(val)); } catch {}
+    try { localStorage.setItem(KEY_ENABLED, String(val)); } catch {}
+  }
+  function setVolume(val: number) {
+    const v = Math.min(1, Math.max(0, val));
+    setVolumeState(v);
+    try { localStorage.setItem(KEY_VOLUME, String(v)); } catch {}
+  }
+  function setSound(val: NotificationSoundChoice) {
+    setSoundState(val);
+    try { localStorage.setItem(KEY_SOUND, val); } catch {}
   }
 
-  /* ── Lazy AudioContext ── */
   const getCtx = useCallback((): ACtx | null => {
     if (typeof window === "undefined") return null;
     try {
       if (!ctxRef.current) {
-        const Ctor =
-          window.AudioContext ??
-          (window as unknown as { webkitAudioContext: typeof AudioContext })
-            .webkitAudioContext;
+        const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (!Ctor) return null;
         ctxRef.current = new Ctor();
       }
-      if (ctxRef.current.state === "suspended") {
-        void ctxRef.current.resume();
-      }
+      if (ctxRef.current.state === "suspended") void ctxRef.current.resume();
       return ctxRef.current;
-    } catch {
-      return null;
-    }
+    } catch { return null; }
   }, []);
 
-  /* ── Warm up AudioContext on first user interaction ── */
+  /* Warm up AudioContext on first interaction */
   useEffect(() => {
     const warmUp = () => getCtx();
-    document.addEventListener("click",   warmUp, { once: true });
+    document.addEventListener("click", warmUp, { once: true });
     document.addEventListener("keydown", warmUp, { once: true });
-    document.addEventListener("touchend",warmUp, { once: true });
+    document.addEventListener("touchend", warmUp, { once: true });
     return () => {
-      document.removeEventListener("click",   warmUp);
+      document.removeEventListener("click", warmUp);
       document.removeEventListener("keydown", warmUp);
-      document.removeEventListener("touchend",warmUp);
+      document.removeEventListener("touchend", warmUp);
     };
   }, [getCtx]);
 
-  /* ── Debounce guard ── */
   function canPlay(): boolean {
     const now = Date.now();
     if (now - lastPlayedAt.current < 600) return false;
@@ -126,80 +155,57 @@ export function useNotificationSound() {
     return true;
   }
 
-  /* ── Notification chime ─────────────────────────────────
-   *  Two-tone ascending ding — A5 (880 Hz) → C#6 (1109 Hz)
-   *  Total duration ≈ 650 ms  |  Volume: subtle
-   * ─────────────────────────────────────────────────────── */
-  const playNotification = useCallback(() => {
-    if (!enabled) return;
+  /* Render a multi-note chime at the given master volume */
+  const renderChime = useCallback((notes: Note[], master: number, ignoreCtxState = false) => {
     const ctx = getCtx();
-    if (!ctx || ctx.state !== "running") return;
-    if (!canPlay()) return;
-
+    if (!ctx) return;
+    if (!ignoreCtxState && ctx.state !== "running") return;
     const t = ctx.currentTime;
-    const notes = [
-      { freq: 880,  startOffset: 0,    attack: 6,  decay: 360, vol: 0.15 },
-      { freq: 1109, startOffset: 0.13, attack: 6,  decay: 420, vol: 0.12 },
-    ] as const;
-
     notes.forEach(({ freq, startOffset, attack, decay, vol }) => {
-      const osc1  = ctx.createOscillator(); // fundamental
-      const osc2  = ctx.createOscillator(); // 2nd harmonic (low, for body)
-      const filt  = glassFilter(ctx);
-      const gain  = bell(ctx, t + startOffset, vol, attack, decay);
-      const gain2 = bell(ctx, t + startOffset, vol * 0.08, attack, decay); // very quiet
-
-      osc1.type = "sine";
-      osc1.frequency.value = freq;
-      osc2.type = "sine";
-      osc2.frequency.value = freq * 2;
-
-      osc1.connect(filt);
-      osc2.connect(gain2);
-      gain2.connect(ctx.destination);
-      filt.connect(gain);
-      gain.connect(ctx.destination);
-
+      const v = vol * master;
+      const osc1 = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const filt = glassFilter(ctx);
+      const gain = bell(ctx, t + startOffset, v, attack, decay);
+      const gain2 = bell(ctx, t + startOffset, v * 0.08, attack, decay);
+      osc1.type = "sine"; osc1.frequency.value = freq;
+      osc2.type = "sine"; osc2.frequency.value = freq * 2;
+      osc1.connect(filt); osc2.connect(gain2); gain2.connect(ctx.destination);
+      filt.connect(gain); gain.connect(ctx.destination);
       const stop = t + startOffset + (attack + decay) / 1000 + 0.05;
-      osc1.start(t + startOffset);
-      osc2.start(t + startOffset);
-      osc1.stop(stop);
-      osc2.stop(stop);
+      osc1.start(t + startOffset); osc2.start(t + startOffset);
+      osc1.stop(stop); osc2.stop(stop);
     });
-  }, [enabled, getCtx]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [getCtx]);
 
-  /* ── Message ping ──────────────────────────────────────
-   *  Single soft descending ding — 880 Hz → 698 Hz (A5 → F5)
-   *  Total duration ≈ 300 ms  |  Volume: quieter than chime
-   * ─────────────────────────────────────────────────────── */
+  const playNotification = useCallback(() => {
+    if (!readEnabled()) return;
+    if (!canPlay()) return;
+    renderChime(SOUND_PRESETS[readSound()], readVolume());
+  }, [renderChime]);
+
   const playMessage = useCallback(() => {
-    if (!enabled) return;
+    if (!readEnabled()) return;
+    if (!canPlay()) return;
     const ctx = getCtx();
     if (!ctx || ctx.state !== "running") return;
-    if (!canPlay()) return;
-
-    const t    = ctx.currentTime;
-    const osc  = ctx.createOscillator();
+    const master = readVolume();
+    const t = ctx.currentTime;
+    const osc = ctx.createOscillator();
     const filt = glassFilter(ctx);
-    const gain = bell(ctx, t, 0.11, 4, 280);
-
+    const gain = bell(ctx, t, 0.11 * master, 4, 280);
     osc.type = "sine";
     osc.frequency.setValueAtTime(880, t);
     osc.frequency.exponentialRampToValueAtTime(698, t + 0.06);
+    osc.connect(filt); filt.connect(gain); gain.connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.34);
+  }, [getCtx]);
 
-    osc.connect(filt);
-    filt.connect(gain);
-    gain.connect(ctx.destination);
+  /* Test preview — plays the chosen sound regardless of enabled/debounce */
+  const playTest = useCallback(() => {
+    renderChime(SOUND_PRESETS[readSound()], readVolume(), true);
+  }, [renderChime]);
 
-    osc.start(t);
-    osc.stop(t + 0.34);
-  }, [enabled, getCtx]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /* ── Process notification list ─────────────────────────
-   *  Call this every time the notifications array updates.
-   *  First invocation: seeds IDs silently (initial page load).
-   *  Subsequent: plays sound for each unseen notification ID.
-   * ─────────────────────────────────────────────────────── */
   const processNotifications = useCallback(
     (list: SoundNotification[]) => {
       if (!initializedRef.current) {
@@ -207,17 +213,12 @@ export function useNotificationSound() {
         initializedRef.current = true;
         return;
       }
-
       for (const n of list) {
         if (!seenIdsRef.current.has(n.id)) {
           seenIdsRef.current.add(n.id);
-          if (MESSAGE_TYPES.has(n.type)) {
-            playMessage();
-          } else {
-            playNotification();
-          }
-          // Only one sound per batch — avoids noise bursts
-          break;
+          if (MESSAGE_TYPES.has(n.type)) playMessage();
+          else playNotification();
+          break; // one sound per batch
         }
       }
     },
@@ -225,10 +226,10 @@ export function useNotificationSound() {
   );
 
   return {
-    enabled,
-    setEnabled,
-    playNotification,
-    playMessage,
+    enabled, setEnabled,
+    volume, setVolume,
+    sound, setSound,
+    playNotification, playMessage, playTest,
     processNotifications,
   };
 }

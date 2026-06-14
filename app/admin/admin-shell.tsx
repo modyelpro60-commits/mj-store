@@ -5,9 +5,12 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Award,
   Boxes,
   ChevronRight,
   CreditCard,
+  Frame,
+  Headphones,
   Home,
   LayoutDashboard,
   LogOut,
@@ -16,6 +19,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   TrendingUp,
+  UserSearch,
   Users,
   Wallet,
 } from "lucide-react";
@@ -31,11 +35,15 @@ const NAV_ITEMS = [
   { href: "/admin/products",  labelKey: "admin.nav.products"   as const, icon: Boxes,          adminOnly: false, ownerOnly: false },
   { href: "/admin/orders",    labelKey: "admin.nav.orders"     as const, icon: ShoppingCart,   adminOnly: false, ownerOnly: false },
   { href: "/admin/chat",      labelKey: "admin.nav.chat"       as const, icon: MessageCircle,  adminOnly: false, ownerOnly: false },
+  { href: "/admin/support",   labelKey: "admin.nav.support"    as const, icon: Headphones,     adminOnly: false, ownerOnly: false },
   { href: "/admin/logs",      labelKey: "admin.nav.logs"       as const, icon: ScrollText,     adminOnly: true,  ownerOnly: false },
   { href: "/admin/analytics", labelKey: "admin.nav.analytics"  as const, icon: TrendingUp,     adminOnly: true,  ownerOnly: false },
   { href: "/admin/users",     labelKey: "admin.nav.users"      as const, icon: Users,          adminOnly: true,  ownerOnly: false },
+  { href: "/admin/customers", labelKey: "admin.nav.customers"  as const, icon: UserSearch,     adminOnly: false, ownerOnly: false },
   { href: "/admin/settings",  labelKey: "admin.nav.settings"   as const, icon: CreditCard,     adminOnly: true,  ownerOnly: false },
   { href: "/admin/payment-methods", labelKey: "admin.nav.paymentMethods" as const, icon: Wallet, adminOnly: true, ownerOnly: false },
+  { href: "/admin/frames",    labelKey: "admin.nav.frames"     as const, icon: Frame,          adminOnly: true,  ownerOnly: false },
+  { href: "/admin/badges",    labelKey: "admin.nav.badges"     as const, icon: Award,          adminOnly: true,  ownerOnly: false },
   { href: "/admin/roles",     labelKey: "admin.nav.roles"      as const, icon: ShieldCheck,    adminOnly: true,  ownerOnly: true  },
 ] as const;
 
