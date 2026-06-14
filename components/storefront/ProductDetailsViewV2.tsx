@@ -212,7 +212,7 @@ export default function ProductDetailsViewV2({ product }: { product: Product }) 
   const { accessToken, isLoading: authLoading, role } = useAuth();
   const prefersReducedMotion                          = useReducedMotion();
   const { trackEvent }                                = useAnalytics();
-  const isStaff = role === "admin" || role === "moderator" || role === "helper";
+  const isStaff = role === "owner" || role === "admin" || role === "moderator" || role === "helper";
 
   const price         = toNum(product.price);
   const originalPrice = toNum(product.original_price);

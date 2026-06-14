@@ -40,7 +40,7 @@ export async function GET(req: Request) {
     let profile: any = null;
     const fullSel = await supabaseService
       .from("profiles")
-      .select("id, email, full_name, role, status, created_at, phone, phone_verified, verified")
+      .select("id, email, full_name, role, status, created_at, phone, phone_verified, verified, vip_tier")
       .eq("id", ctx.userId)
       .single();
     if (!fullSel.error) {
@@ -79,6 +79,7 @@ export async function GET(req: Request) {
         phone: profile.phone ?? null,
         phone_verified: profile.phone_verified ?? false,
         verified: profile.verified ?? false,
+        vip_tier: profile.vip_tier ?? null,
         // RBAC: include resolved permissions for client-side hooks
         permissions: ctx.permissions,
       },

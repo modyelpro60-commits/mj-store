@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   TrendingUp,
   Users,
+  Wallet,
 } from "lucide-react";
 import { useAuth } from "../../components/auth/AuthProvider";
 import { useChatUnread } from "../../components/chat/useChatUnread";
@@ -34,12 +35,13 @@ const NAV_ITEMS = [
   { href: "/admin/analytics", labelKey: "admin.nav.analytics"  as const, icon: TrendingUp,     adminOnly: true,  ownerOnly: false },
   { href: "/admin/users",     labelKey: "admin.nav.users"      as const, icon: Users,          adminOnly: true,  ownerOnly: false },
   { href: "/admin/settings",  labelKey: "admin.nav.settings"   as const, icon: CreditCard,     adminOnly: true,  ownerOnly: false },
+  { href: "/admin/payment-methods", labelKey: "admin.nav.paymentMethods" as const, icon: Wallet, adminOnly: true, ownerOnly: false },
   { href: "/admin/roles",     labelKey: "admin.nav.roles"      as const, icon: ShieldCheck,    adminOnly: true,  ownerOnly: true  },
 ] as const;
 
 export default function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { role, profile, isLoading, signOut, accessToken, can } = useAuth();
+  const { role, profile, isLoading, signOut, accessToken } = useAuth();
   const { translate } = useLanguage();
   const chatUnread = useChatUnread(accessToken, !!accessToken);
 
@@ -53,7 +55,9 @@ export default function AdminShell({ children }: { children: ReactNode }) {
        moderator → sees only !adminOnly items */
   const visibleItems = NAV_ITEMS.filter((item) => {
     if (isLoading) return true;
-    if (item.ownerOnly) return isOwner || can("manage_roles");
+    // ownerOnly items are STRICTLY for the Owner role.
+    // manage_roles is shared with Admin, so we gate on the role directly.
+    if (item.ownerOnly) return isOwner;
     if (item.adminOnly) return isAdminOrOwner;
     return true;
   });

@@ -936,14 +936,21 @@ function OwnerControlsPanel() {
 
   useEffect(() => {
     if (!accessToken) return;
-    setStatsLoading(true);
-    fetch("/api/admin/owner/stats", {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    })
-      .then((r) => r.json())
-      .then((json) => { if (json.success) setStats(json.data); })
-      .catch(() => null)
-      .finally(() => setStatsLoading(false));
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/owner/stats", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const json = await res.json();
+        if (!cancelled && json.success) setStats(json.data);
+      } catch {
+        /* non-fatal — stats are best-effort */
+      } finally {
+        if (!cancelled) setStatsLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [accessToken]);
 
   async function runEmergencyReset() {

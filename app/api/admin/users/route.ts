@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "../../../lib/auth/requireAdmin";
+import { computeCustomerLevel } from "../../../../lib/loyalty/levels";
+import { loadLoyaltyThresholds } from "../../../lib/loyalty/thresholds";
 
 const ROLE_OPTIONS = ["user", "helper", "moderator", "admin", "owner"] as const;
 type RoleOption = (typeof ROLE_OPTIONS)[number];
@@ -19,6 +21,9 @@ type AdminUserRow = {
   status: StatusOption;
   created_at: string | null;
   orders_count: number;
+  total_spent: number;
+  level: string;
+  vip_tier: string | null;
   verified: boolean;
 };
 
@@ -94,7 +99,7 @@ export async function GET(req: Request) {
 
     let query = supabase
       .from("profiles")
-      .select("id, email, full_name, role, status, created_at, verified")
+      .select("id, email, full_name, role, status, created_at, verified, vip_tier")
       .order("created_at", { ascending: false })
       .limit(limit);
 
@@ -127,9 +132,25 @@ export async function GET(req: Request) {
       status: StatusOption;
       created_at: string | null;
       verified: boolean | null;
+      vip_tier: string | null;
     }>;
 
     const users: AdminUserRow[] = [];
+
+    // Per-customer aggregates by user_id (completed orders + spend) for loyalty.
+    const statsByUser = new Map<string, { completed: number; spent: number }>();
+    try {
+      const { data: statRows } = await supabase.rpc("customer_order_stats");
+      for (const s of (statRows ?? []) as Array<{ user_id: string; completed_count: number; total_spent: number }>) {
+        statsByUser.set(String(s.user_id), {
+          completed: Number(s.completed_count ?? 0),
+          spent: Number(s.total_spent ?? 0),
+        });
+      }
+    } catch {
+      /* non-fatal — levels fall back to Bronze if the RPC isn't present yet */
+    }
+    const thresholds = await loadLoyaltyThresholds(supabase);
 
     // Orders table stores customer_name, which is matched in /api/my-orders using profiles.full_name.
     for (const p of typedProfiles) {
@@ -145,6 +166,9 @@ export async function GET(req: Request) {
         if (!countError) ordersCount = Number(count ?? 0);
       }
 
+      const stats = statsByUser.get(p.id) ?? { completed: 0, spent: 0 };
+      const level = computeCustomerLevel(stats.completed, thresholds);
+
       users.push({
         id: p.id,
         full_name: p.full_name,
@@ -153,6 +177,9 @@ export async function GET(req: Request) {
         status: p.status,
         created_at: p.created_at,
         orders_count: ordersCount,
+        total_spent: stats.spent,
+        level: level.key,
+        vip_tier: p.vip_tier ?? null,
         verified: p.verified ?? false,
       });
     }

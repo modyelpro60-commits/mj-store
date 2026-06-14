@@ -15,6 +15,11 @@ import { useLanguage } from "../../../lib/i18n/LanguageProvider";
 import StatusDropdown from "../../../components/StatusDropdown";
 import Skeleton from "../../../components/Skeleton";
 import UserAvatar, { VerifiedBadge } from "../../../components/ui/UserAvatar";
+import CustomerLevelBadge from "../../../components/loyalty/CustomerLevelBadge";
+import VipBadge from "../../../components/loyalty/VipBadge";
+import { VIP_TIERS } from "../../../lib/loyalty/vip";
+import TopCustomersPanel from "../../../components/admin/TopCustomersPanel";
+import LoyaltyThresholdsPanel from "../../../components/admin/LoyaltyThresholdsPanel";
 
 const ROLE_OPTIONS = ["user", "helper", "moderator", "admin", "owner"] as const;
 type RoleOption = (typeof ROLE_OPTIONS)[number];
@@ -33,6 +38,9 @@ type AdminUserRow = {
   status: StatusOption;
   created_at: string | null;
   orders_count: number;
+  total_spent?: number;
+  level?: string;
+  vip_tier?: string | null;
   verified?: boolean;
 };
 
@@ -211,6 +219,25 @@ function UsersPageInner() {
     }
   }
 
+  async function setUserVip(userId: string, vipTier: string | null) {
+    try {
+      setSavingUserId(userId);
+      const res = await fetch("/api/admin/users/set-vip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+        body: JSON.stringify({ userId, vip_tier: vipTier }),
+      });
+      const json = (await res.json()) as ActionApiResponse;
+      if (!json.success) { toast.error(json.error || translate("admin.toast.error")); return; }
+      setUsers((prev) => prev.map((u) => u.id === userId ? { ...u, vip_tier: vipTier } : u));
+    } catch (e) {
+      console.error(e);
+      toast.error(translate("admin.toast.error"));
+    } finally {
+      setSavingUserId(null);
+    }
+  }
+
   const totals = useMemo(() => ({
     totalUsers: users.length,
     active:    users.filter((u) => u.status === "Active").length,
@@ -258,6 +285,12 @@ function UsersPageInner() {
           <div className="mt-4 rounded-[1.25rem] border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>
         ) : null}
       </motion.section>
+
+      {/* ── Top Customers leaderboard ── */}
+      <TopCustomersPanel />
+
+      {/* ── Loyalty threshold settings ── */}
+      <LoyaltyThresholdsPanel />
 
       {/* ── Search + Filters ── */}
       <motion.div
@@ -331,7 +364,19 @@ function UsersPageInner() {
 
                 {/* Badges row */}
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${roleBadgeCls(roleValue)}`}>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${roleBadgeCls(roleValue)}`}
+                    style={
+                      roleValue === "owner"
+                        ? {
+                            background:
+                              "linear-gradient(90deg, rgba(245,158,11,0.18) 0%, rgba(251,191,36,0.30) 50%, rgba(245,158,11,0.18) 100%)",
+                            backgroundSize: "200% auto",
+                            animation: "mj-owner-shimmer 3.5s linear infinite",
+                          }
+                        : undefined
+                    }
+                  >
                     {roleValue === "owner" && (
                       <svg viewBox="0 0 10 10" fill="none" className="h-2.5 w-2.5 shrink-0">
                         <path d="M1.5 7.5V6L3 3L5 5L7 3L8.5 6V7.5Z" fill="currentColor" fillOpacity="0.9"/>
@@ -344,6 +389,8 @@ function UsersPageInner() {
                     {u.status}
                   </span>
                   {u.verified && <VerifiedBadge />}
+                  <CustomerLevelBadge level={u.level} size="sm" />
+                  <VipBadge tier={u.vip_tier} size="sm" />
                 </div>
 
                 {/* Meta */}
@@ -412,6 +459,30 @@ function UsersPageInner() {
                         {u.verified ? "Click to unverify" : "Click to verify"}
                       </span>
                     </button>
+
+                    {/* VIP tier */}
+                    <div className="mt-3">
+                      <p className="mb-1.5 text-[10px] uppercase tracking-[0.18em] text-zinc-600">
+                        {translate("admin.users.col.vip")}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button type="button" onClick={() => setUserVip(u.id, null)} disabled={isSaving}
+                          className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50 ${
+                            !u.vip_tier ? "border-zinc-500/40 bg-zinc-700/30 text-zinc-200" : "border-white/[0.07] text-zinc-500 hover:text-zinc-300"
+                          }`}>
+                          {translate("admin.users.vip.none")}
+                        </button>
+                        {VIP_TIERS.map((v) => (
+                          <button key={v.key} type="button" onClick={() => setUserVip(u.id, v.key)} disabled={isSaving}
+                            className="rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition disabled:opacity-50"
+                            style={u.vip_tier === v.key
+                              ? { borderColor: `${v.color}66`, background: `${v.color}22`, color: v.color }
+                              : { borderColor: "rgba(255,255,255,0.07)", color: "#71717a" }}>
+                            {v.emoji} {v.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </>
                 )}
               </motion.div>

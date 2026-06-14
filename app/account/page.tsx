@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import Link from "next/link";
@@ -30,6 +30,10 @@ import { useMyOrders } from "../../components/members/useMyOrders";
 import { useLanguage } from "../../lib/i18n/LanguageProvider";
 import NotificationSoundToggle from "../../components/notifications/NotificationSoundToggle";
 import UserAvatar, { VerifiedBadge } from "../../components/ui/UserAvatar";
+import CustomerLevelBadge from "../../components/loyalty/CustomerLevelBadge";
+import VipBadge from "../../components/loyalty/VipBadge";
+import { computeCustomerLevel, getLevelDef, nextCustomerLevel, levelProgress } from "../../lib/loyalty/levels";
+import { getVipDef } from "../../lib/loyalty/vip";
 
 /* ─────────────────────── Helpers ─────────────────────── */
 function parseMoney(v: number | string | undefined): number {
@@ -94,6 +98,16 @@ function StatCard({
         </p>
       </div>
       <div className="pointer-events-none absolute -right-4 -bottom-4 h-16 w-16 rounded-full bg-purple-500/[0.07] blur-2xl" />
+    </div>
+  );
+}
+
+/* ─────────────────────── Profile stat cell (Phase 4) ──────────────────── */
+function ProfileStat({ label, value, accent }: { label: string; value: string; accent?: string }) {
+  return (
+    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+      <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-600">{label}</p>
+      <p className="mt-0.5 truncate text-sm font-black tabular-nums" style={{ color: accent ?? "#e4e4e7" }}>{value}</p>
     </div>
   );
 }
@@ -249,6 +263,50 @@ export default function AccountPage() {
 
   const allOrders = ordersData?.recentOrders ?? [];
 
+  // Accurate, uncapped stats from the server (Phase 4).
+  const [accountStats, setAccountStats] = useState<
+    { orders: number; completed: number; total_spent: number; first_order_at: string | null; last_order_at: string | null; level: string } | null
+  >(null);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const r = await fetch("/api/account/stats", { headers: { Authorization: `Bearer ${accessToken}` } });
+        const j = await r.json();
+        if (!cancelled && j.success) setAccountStats(j.data);
+      } catch {
+        /* non-fatal — falls back to order-list figures */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [accessToken]);
+
+  // Loyalty tier: prefer the accurate server stat, fall back to loaded orders.
+  // Levels are based on COMPLETED orders only.
+  const fallbackCompleted = useMemo(
+    () => (ordersData?.recentOrders ?? []).filter((o) => o.status === "Completed").length,
+    [ordersData]
+  );
+  const fallbackLevel = useMemo(
+    () => computeCustomerLevel(fallbackCompleted),
+    [fallbackCompleted]
+  );
+  const customerLevel = accountStats ? getLevelDef(accountStats.level) : fallbackLevel;
+
+  // Resolved stat figures (accurate when available)
+  const statTotalOrders = accountStats?.orders ?? ordersData?.totalOrders ?? allOrders.length;
+  const statCompleted   = accountStats?.completed ?? ordersData?.completedOrders ?? 0;
+  const statSpent       = accountStats?.total_spent ?? totalSpent;
+  const statLastOrder   = accountStats?.last_order_at ?? null;
+  const statFirstOrder  = accountStats?.first_order_at ?? null;
+  const avgOrderValue   = statCompleted > 0 ? statSpent / statCompleted : 0;
+  const completionRate  = statTotalOrders > 0 ? Math.round((statCompleted / statTotalOrders) * 100) : 0;
+  const nextLevel       = nextCustomerLevel(customerLevel.key);
+  // Levels are completed-orders based: progress uses completed count.
+  const levelPct        = Math.round(levelProgress(statCompleted, undefined) * 100);
+
   /* ── Loading ── */
   if (isLoading) {
     return (
@@ -360,6 +418,8 @@ export default function AccountPage() {
                     </span>
                   )}
                   {profile?.verified && <VerifiedBadge />}
+                  <CustomerLevelBadge level={customerLevel.key} size="md" />
+                  <VipBadge tier={profile?.vip_tier} size="md" />
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
                     {translate("account.active")}
@@ -419,6 +479,67 @@ export default function AccountPage() {
             unit="EGP"
             accent="border-fuchsia-500/20 bg-fuchsia-500/10 text-fuchsia-300"
           />
+        </motion.div>
+
+        {/* ══════════════════════════════════
+            2b. CUSTOMER STATISTICS (loyalty) — Phase 4
+        ══════════════════════════════════ */}
+        <motion.div
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.1 }}
+          className="overflow-hidden rounded-3xl border border-white/[0.07] bg-zinc-900/40"
+        >
+          <div className="flex items-center gap-2 border-b border-white/[0.06] px-5 py-3.5">
+            <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ background: `${customerLevel.color}1f`, color: customerLevel.color }}>
+              <span className="text-sm" aria-hidden>{customerLevel.emoji}</span>
+            </span>
+            <p className="text-sm font-black text-white">{translate("account.stats.title")}</p>
+          </div>
+
+          <div className="p-5 space-y-5">
+            {/* Level + VIP + progress */}
+            <div
+              className="rounded-2xl border p-4"
+              style={{ borderColor: `${customerLevel.color}33`, background: `${customerLevel.color}0d` }}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <CustomerLevelBadge level={customerLevel.key} size="md" />
+                  <VipBadge tier={profile?.vip_tier} size="md" />
+                </div>
+                {nextLevel ? (
+                  <span className="text-[11px] font-bold text-zinc-500">
+                    {levelPct}% → <span style={{ color: nextLevel.color }}>{nextLevel.emoji} {nextLevel.label}</span>
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-bold text-amber-300">{translate("account.stats.maxLevel")}</span>
+                )}
+              </div>
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                <motion.div
+                  className="h-full rounded-full"
+                  style={{ background: `linear-gradient(90deg, ${customerLevel.color}, ${nextLevel?.color ?? customerLevel.color})` }}
+                  initial={{ width: 0 }}
+                  animate={{ width: `${nextLevel ? Math.max(levelPct, 3) : 100}%` }}
+                  transition={{ duration: 0.8, ease: "easeOut" }}
+                />
+              </div>
+            </div>
+
+            {/* Stat grid */}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <ProfileStat label={translate("account.totalOrders")} value={statTotalOrders.toLocaleString()} />
+              <ProfileStat label={translate("account.completedOrders")} value={statCompleted.toLocaleString()} accent="#10b981" />
+              <ProfileStat label={translate("account.totalSpent")} value={`${Math.round(statSpent).toLocaleString()} EGP`} accent="#d946ef" />
+              <ProfileStat label={translate("account.stats.avgOrder")} value={`${Math.round(avgOrderValue).toLocaleString()} EGP`} accent="#f59e0b" />
+              <ProfileStat label={translate("account.stats.completionRate")} value={`${completionRate}%`} accent="#22d3ee" />
+              <ProfileStat label={translate("account.stats.vipStatus")} value={(() => { const v = getVipDef(profile?.vip_tier); return v ? `${v.emoji} ${v.label}` : translate("account.stats.standard"); })()} />
+              <ProfileStat label={translate("account.stats.firstOrder")} value={statFirstOrder ? fmtDate(statFirstOrder, "long") : "—"} />
+              <ProfileStat label={translate("account.stats.lastOrder")} value={statLastOrder ? fmtDate(statLastOrder, "long") : "—"} />
+              <ProfileStat label={translate("account.joinDate")} value={fmtDate(createdAt, "long")} />
+            </div>
+          </div>
         </motion.div>
 
         {/* ══════════════════════════════════

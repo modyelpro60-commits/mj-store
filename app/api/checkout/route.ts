@@ -2,13 +2,17 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireActiveUser } from "../../lib/auth/requireAuthContext";
 import { notifyAllStaff }    from "../../../lib/notifications/notifyStaff";
+import {
+  normalizePaymentMethodAccount,
+  pickRotationAccount,
+  type RotationMode,
+} from "../../lib/payment/methods";
 
 function toNum(v: unknown): number {
   const n = typeof v === "number" ? v : Number(v ?? 0);
   return Number.isFinite(n) ? n : 0;
 }
 
-const VALID_METHODS = ["vodafone", "instapay", "usdt"];
 
 /* ─── POST /api/checkout ─────────────────────────────────────────────────────
  * Turns the user's cart into orders with proof of payment already attached.
@@ -33,6 +37,8 @@ export async function POST(req: Request) {
 
   const raw = (await req.json().catch(() => ({}))) as {
     method?: string;
+    payment_method_id?: string;
+    method_account_id?: string;
     payment_proof_url?: string;
     usdt_amount?: number;
     usdt_rate?: number;
@@ -40,68 +46,82 @@ export async function POST(req: Request) {
     payment_account_id?: string;
   };
 
-  const method = VALID_METHODS.includes(raw.method ?? "") ? raw.method! : null;
-  if (!method) {
-    return NextResponse.json({ success: false, error: "اختر طريقة الدفع" }, { status: 400 });
-  }
-
-  const suggestedAccountId =
-    typeof raw.payment_account_id === "string" ? raw.payment_account_id.trim() : null;
-
-  const paymentProofUrl =
-    typeof raw.payment_proof_url === "string" && raw.payment_proof_url.trim()
-      ? raw.payment_proof_url.trim()
-      : null;
-
-  if (!paymentProofUrl) {
-    return NextResponse.json(
-      { success: false, error: "يجب رفع صورة إثبات الدفع قبل إنشاء الطلب." },
-      { status: 400 }
-    );
-  }
-
   const supabase = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
   const now = new Date().toISOString();
 
-  /* ── Resolve payment account (Round Robin) ─────────────────────── */
-  let resolvedAccountId: string | null = null;
-  let accountSnapshot: Record<string, unknown> | null = null;
+  /* ── Resolve the selected payment method (fully dynamic, from DB) ── */
+  const methodId = typeof raw.payment_method_id === "string" ? raw.payment_method_id.trim() : null;
+  const methodSlug = typeof raw.method === "string" ? raw.method.trim().toLowerCase() : null;
 
-  try {
-    // Try suggested account first (what the user was shown at checkout)
-    if (suggestedAccountId) {
-      const { data: suggested } = await supabase
-        .from("payment_accounts")
-        .select("id, method, name, value, qr_image")
-        .eq("id", suggestedAccountId)
-        .eq("is_active", true)
-        .maybeSingle();
-      if (suggested) {
-        resolvedAccountId = suggested.id as string;
-        accountSnapshot = { id: suggested.id, method: suggested.method, name: suggested.name, value: suggested.value, qr_image: suggested.qr_image };
-      }
-    }
-    // Fallback: Round Robin
-    if (!resolvedAccountId) {
-      const { data: rrAccount } = await supabase
-        .from("payment_accounts")
-        .select("id, method, name, value, qr_image")
-        .eq("method", method)
-        .eq("is_active", true)
-        .order("last_used_at", { ascending: true, nullsFirst: true })
-        .limit(1)
-        .maybeSingle();
-      if (rrAccount) {
-        resolvedAccountId = rrAccount.id as string;
-        accountSnapshot = { id: rrAccount.id, method: rrAccount.method, name: rrAccount.name, value: rrAccount.value, qr_image: rrAccount.qr_image };
-      }
-    }
-  } catch (accErr) {
-    console.warn("[checkout] account resolution failed:", accErr);
+  let pmQuery = supabase.from("payment_methods").select("*").eq("is_active", true).limit(1);
+  pmQuery = methodId ? pmQuery.eq("id", methodId) : pmQuery.eq("slug", methodSlug ?? "");
+  const { data: pmRow } = await pmQuery.maybeSingle();
+
+  if (!pmRow) {
+    return NextResponse.json({ success: false, error: "اختر طريقة دفع صالحة" }, { status: 400 });
   }
+
+  const method = pmRow.slug as string;
+  const requiresReceipt = pmRow.requires_receipt !== false;
+
+  const paymentProofUrl =
+    typeof raw.payment_proof_url === "string" && raw.payment_proof_url.trim()
+      ? raw.payment_proof_url.trim()
+      : null;
+
+  // Proof is only mandatory when the method requires a receipt.
+  if (requiresReceipt && !paymentProofUrl) {
+    return NextResponse.json(
+      { success: false, error: "يجب رفع صورة إثبات الدفع قبل إنشاء الطلب." },
+      { status: 400 }
+    );
+  }
+
+  // ── Resolve the wallet account (multi-wallet rotation) ──
+  // Trust the account the customer was shown (method_account_id); fall back to a
+  // fresh rotation pick, then to the method's own account_value (backward compat).
+  const accountRefId = typeof raw.method_account_id === "string" ? raw.method_account_id.trim() : null;
+  let chosenAccountId: string | null = null;
+  let accountValue = pmRow.account_value as string | null;
+  let accountLabel = pmRow.account_label as string | null;
+  let accountQr = pmRow.qr_image_url as string | null;
+
+  const { data: accRows } = await supabase
+    .from("payment_method_accounts")
+    .select("*")
+    .eq("method_id", pmRow.id);
+  const accounts = (accRows ?? []).map(normalizePaymentMethodAccount);
+  if (accounts.length > 0) {
+    let acc = accountRefId ? accounts.find((a) => a.id === accountRefId && a.is_active) ?? null : null;
+    if (!acc) acc = pickRotationAccount(accounts, (pmRow.rotation_mode as RotationMode) ?? "manual", pmRow.active_account_id ?? null);
+    if (acc) {
+      chosenAccountId = acc.id;
+      accountValue = acc.account_value;
+      accountLabel = acc.label;
+      accountQr = acc.qr_image_url;
+    }
+  }
+
+  const methodSnapshot: Record<string, unknown> = {
+    id:            pmRow.id,
+    slug:          pmRow.slug,
+    name:          pmRow.name,
+    type:          pmRow.type,
+    account_id:    chosenAccountId,
+    account_label: accountLabel,
+    account_value: accountValue,
+    account_qr:    accountQr,
+    theme_color:   pmRow.theme_color,
+  };
+
+  /* ── Account snapshot now comes from the dynamic payment_methods row ── */
+  // Legacy payment_accounts round-robin is no longer used; each method carries
+  // its own account value. payment_account_id is kept null for backward-compat.
+  const resolvedAccountId: string | null = null;
+  const accountSnapshot: Record<string, unknown> | null = methodSnapshot;
 
   /* ── 1. Customer name from profile ── */
   const { data: profile } = await supabase
@@ -158,6 +178,7 @@ export async function POST(req: Request) {
         usdt_fee_pct:             raw.usdt_fee_pct ?? null,
         payment_account_id:       resolvedAccountId,
         payment_account_snapshot: accountSnapshot,
+        payment_method_id:        methodSnapshot.id,
       };
     })
     .filter(Boolean) as Array<Record<string, unknown>>;
@@ -175,7 +196,7 @@ export async function POST(req: Request) {
 
   if (insertErr) {
     // Fallback: drop new columns
-    const fallback = rows.map(({ order_ref, payment_proof_url, ...rest }) => rest);
+    const fallback = rows.map(({ order_ref, payment_proof_url, payment_method_id, ...rest }) => rest);
     const { error: fallbackErr } = await supabase.from("orders").insert(fallback);
     if (fallbackErr) {
       return NextResponse.json({ success: false, error: fallbackErr.message }, { status: 500 });
@@ -192,6 +213,19 @@ export async function POST(req: Request) {
       if (usageErr) console.warn("[checkout] usage increment failed:", usageErr.message);
     })();
   }
+
+  /* ── Track usage: method popularity + per-account stats ── */
+  const orderTotal = rows.reduce((s, r) => s + toNum(r.price), 0);
+  void (async () => {
+    const { error: incErr } = await supabase
+      .rpc("increment_payment_method_usage", { method_id: methodSnapshot.id });
+    if (incErr) console.warn("[checkout] method usage increment failed:", incErr.message);
+    if (chosenAccountId) {
+      const { error: accErr } = await supabase
+        .rpc("record_payment_account_usage", { account_id: chosenAccountId, amount: orderTotal });
+      if (accErr) console.warn("[checkout] account usage record failed:", accErr.message);
+    }
+  })();
 
   /* ── 6. Clear cart ── */
   await supabase.from("cart_items").delete().eq("user_id", ctx.userId);
@@ -221,18 +255,22 @@ export async function POST(req: Request) {
     } else {
       roomId = room.id as string;
 
-      /* 7a. Proof image — posted as customer's first message */
-      await supabase.from("chat_messages").insert({
-        room_id:   roomId,
-        sender_id: ctx.userId,
-        body:      "📸 صورة إثبات الدفع",
-        image_url: paymentProofUrl,
-      });
+      /* 7a. Proof image — posted as customer's first message (only if uploaded) */
+      if (paymentProofUrl) {
+        await supabase.from("chat_messages").insert({
+          room_id:   roomId,
+          sender_id: ctx.userId,
+          body:      "📸 صورة إثبات الدفع",
+          image_url: paymentProofUrl,
+        });
+      }
 
-      /* 7b. Three system messages */
+      /* 7b. System messages */
       const systemMsgs = [
         `✅ تم إنشاء طلبك بنجاح!\n\nرقم الطلب: #${orderRef} — الإجمالي: ${total.toLocaleString()} EGP`,
-        "📸 تم استلام صورة إثبات الدفع.",
+        paymentProofUrl
+          ? "📸 تم استلام صورة إثبات الدفع."
+          : "🧾 تم تسجيل اختيار طريقة الدفع.",
         "⏳ سيراجع أحد المسؤولين عملية الدفع قريباً — يرجى الانتظار في هذه المحادثة.",
       ];
       for (const body of systemMsgs) {

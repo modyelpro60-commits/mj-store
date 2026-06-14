@@ -40,6 +40,8 @@ import {
 } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import UserAvatar from "../ui/UserAvatar";
+import CustomerLevelBadge from "../loyalty/CustomerLevelBadge";
+import VipBadge from "../loyalty/VipBadge";
 import { useLanguage } from "../../lib/i18n/LanguageProvider";
 import ImageViewer from "./ImageViewer";
 import { useTypingBroadcast } from "./useTypingBroadcast";
@@ -64,6 +66,8 @@ type Room = {
   id: string;
   userId: string;
   userName: string;
+  customerLevel?: string | null;
+  customerVip?: string | null;
   title?: string | null;
   orderRef?: string | null;
   orderStatus?: string | null;
@@ -137,8 +141,21 @@ function RoleBadge({ role }: { role: string }) {
   const m = ROLE_META[role];
   if (!m) return null;
   const Icon = m.icon;
+  const isOwner = role === "owner";
   return (
-    <span className={`inline-flex items-center gap-0.5 rounded-md border px-1 py-0.5 text-[9px] font-black leading-none ${m.cls}`}>
+    <span
+      className={`inline-flex items-center gap-0.5 rounded-md border px-1 py-0.5 text-[9px] font-black leading-none ${m.cls}`}
+      style={
+        isOwner
+          ? {
+              background:
+                "linear-gradient(90deg, rgba(245,158,11,0.20) 0%, rgba(251,191,36,0.32) 50%, rgba(245,158,11,0.20) 100%)",
+              backgroundSize: "200% auto",
+              animation: "mj-owner-shimmer 3.5s linear infinite",
+            }
+          : undefined
+      }
+    >
       <Icon className="h-2 w-2" />{m.label}
     </span>
   );
@@ -886,6 +903,8 @@ export default function ChatWorkspace({
                       <div className="flex items-center gap-1.5">
                         <p className={`text-xs font-bold truncate ${room.unread ? "text-white" : "text-white/60"}`}>{mainLabel}</p>
                         {room.status === "closed" && <Lock className="h-2.5 w-2.5 text-white/20 flex-shrink-0" />}
+                        {isStaff && room.customerLevel && <CustomerLevelBadge level={room.customerLevel} size="xs" showLabel={false} />}
+                        {isStaff && room.customerVip && <VipBadge tier={room.customerVip} size="xs" />}
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5">
                         {sc && (
@@ -957,6 +976,8 @@ export default function ChatWorkspace({
                   </span>
                 )}
                 {orderStatus && hasActive && <StatusPill status={orderStatus} />}
+                {isStaff && hasActive && activeRoom?.customerLevel && <CustomerLevelBadge level={activeRoom.customerLevel} size="xs" />}
+                {isStaff && hasActive && activeRoom?.customerVip && <VipBadge tier={activeRoom.customerVip} size="xs" />}
               </div>
               <div className="flex items-center gap-3 mt-0.5 flex-wrap">
                 {hasActive && (

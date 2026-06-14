@@ -114,14 +114,18 @@ export function AdminOnlyGuard({ children }: { children: ReactNode }) {
  * ───────────────────────────────────────────────────────────────────── */
 export function OwnerOnlyGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const { role, isLoading, can } = useAuth();
+  const { role, isLoading } = useAuth();
+
+  // STRICT: only the Owner role passes. We intentionally do NOT use
+  // can("manage_roles") here because that permission is shared with Admin.
+  const isOwner = role === "owner";
 
   useEffect(() => {
     if (isLoading) return;
-    if (!can("manage_roles")) {
+    if (!isOwner) {
       router.replace("/admin");
     }
-  }, [isLoading, role, router, can]);
+  }, [isLoading, isOwner, router]);
 
   if (isLoading) {
     return (
@@ -131,7 +135,7 @@ export function OwnerOnlyGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  if (!can("manage_roles")) return null;
+  if (!isOwner) return null;
 
   return <>{children}</>;
 }

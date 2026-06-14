@@ -437,8 +437,8 @@ export default function OrdersPage() {
   const [statusFilter, setStatusFilter]   = useState<"all" | OrderStatus>("all");
   const [sortDir, setSortDir]             = useState<"desc" | "asc">("desc");
 
-  const canEdit   = role === "admin" || role === "moderator";
-  const canDelete = role === "admin";
+  const canEdit   = role === "admin" || role === "moderator" || role === "owner";
+  const canDelete = role === "admin" || role === "owner";
 
   useEffect(() => { loadOrders(); }, []);
 

@@ -21,7 +21,7 @@ import { AdminOnlyGuard } from "../admin-guard";
 
 /* ─── Types ─── */
 type Log = {
-  id: number;
+  id: string;
   action: string;
   actorName: string;
   actorRole: string | null;
@@ -39,10 +39,40 @@ const ACTION_META: Record<string, { label: string; Icon: React.ElementType; cls:
   "chat.close":     { label: "Closed chat",      Icon: Lock,        cls: "text-amber-300",   ring: "border-amber-500/25 bg-amber-500/10" },
   "chat.reopen":    { label: "Reopened chat",    Icon: RotateCcw,   cls: "text-purple-300",  ring: "border-purple-500/25 bg-purple-500/10" },
   "chat.delete":    { label: "Deleted chat",     Icon: Trash2,      cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
+
+  // ── RBAC / Owner audit events ──
+  "role.create":            { label: "Created role",         Icon: ShieldCheck, cls: "text-emerald-300", ring: "border-emerald-500/25 bg-emerald-500/10" },
+  "role.update":            { label: "Updated role",         Icon: Pencil,      cls: "text-blue-300",    ring: "border-blue-500/25 bg-blue-500/10" },
+  "role.delete":            { label: "Deleted role",         Icon: Trash2,      cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
+  "permission.update":      { label: "Changed permissions",  Icon: ShieldCheck, cls: "text-purple-300",  ring: "border-purple-500/25 bg-purple-500/10" },
+  "permission.grant":       { label: "Granted permission",   Icon: ShieldCheck, cls: "text-emerald-300", ring: "border-emerald-500/25 bg-emerald-500/10" },
+  "permission.revoke":      { label: "Revoked permission",   Icon: Lock,        cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
+  "user.role_assigned":     { label: "Assigned role",        Icon: Crown,       cls: "text-amber-300",   ring: "border-amber-500/25 bg-amber-500/10" },
+  "ROLE_CREATED":           { label: "Created role",         Icon: ShieldCheck, cls: "text-emerald-300", ring: "border-emerald-500/25 bg-emerald-500/10" },
+  "ROLE_DELETED":           { label: "Deleted role",         Icon: Trash2,      cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
+  "ROLE_PERMISSION_CHANGED":{ label: "Changed permissions",  Icon: ShieldCheck, cls: "text-purple-300",  ring: "border-purple-500/25 bg-purple-500/10" },
+  "OWNER_ASSIGNED":         { label: "Assigned Owner",       Icon: Crown,       cls: "text-amber-300",   ring: "border-amber-500/30 bg-amber-500/10" },
+  "OWNER_REVOKED":          { label: "Revoked Owner",        Icon: Crown,       cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
+  "OWNER_OVERRIDE":         { label: "Permission override",  Icon: ShieldCheck, cls: "text-amber-300",   ring: "border-amber-500/30 bg-amber-500/10" },
+  "OWNER_EMERGENCY_RESET":  { label: "Emergency RBAC reset", Icon: RotateCcw,   cls: "text-red-300",     ring: "border-red-500/30 bg-red-500/10" },
+
+  // ── Payment method manager ──
+  "payment_method.create":  { label: "Created payment method",  Icon: PackagePlus, cls: "text-emerald-300", ring: "border-emerald-500/25 bg-emerald-500/10" },
+  "payment_method.update":  { label: "Updated payment method",  Icon: Pencil,      cls: "text-blue-300",    ring: "border-blue-500/25 bg-blue-500/10" },
+  "payment_method.delete":  { label: "Deleted payment method",  Icon: Trash2,      cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
+  "payment_method.enable":  { label: "Enabled payment method",  Icon: RotateCcw,   cls: "text-emerald-300", ring: "border-emerald-500/25 bg-emerald-500/10" },
+  "payment_method.disable": { label: "Disabled payment method", Icon: Lock,        cls: "text-amber-300",   ring: "border-amber-500/25 bg-amber-500/10" },
+  "payment_category.create":{ label: "Created payment category", Icon: PackagePlus, cls: "text-emerald-300", ring: "border-emerald-500/25 bg-emerald-500/10" },
+  "payment_category.update":{ label: "Updated payment category", Icon: Pencil,      cls: "text-blue-300",    ring: "border-blue-500/25 bg-blue-500/10" },
+  "payment_category.delete":{ label: "Deleted payment category", Icon: Trash2,      cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
+  "payment_account.create": { label: "Added wallet account",     Icon: PackagePlus, cls: "text-emerald-300", ring: "border-emerald-500/25 bg-emerald-500/10" },
+  "payment_account.update": { label: "Updated wallet account",   Icon: Pencil,      cls: "text-blue-300",    ring: "border-blue-500/25 bg-blue-500/10" },
+  "payment_account.delete": { label: "Deleted wallet account",   Icon: Trash2,      cls: "text-red-300",     ring: "border-red-500/25 bg-red-500/10" },
 };
 
 const ROLE_CHIP: Record<string, { label: string; cls: string; Icon: React.ElementType }> = {
-  admin:     { label: "Admin",     cls: "border-amber-500/30 bg-amber-500/10 text-amber-300", Icon: Crown },
+  owner:     { label: "Owner",     cls: "border-amber-400/40 bg-amber-500/15 text-amber-200", Icon: Crown },
+  admin:     { label: "Admin",     cls: "border-purple-500/30 bg-purple-500/10 text-purple-300", Icon: ShieldCheck },
   moderator: { label: "Moderator", cls: "border-blue-500/30 bg-blue-500/10 text-blue-300",    Icon: ShieldCheck },
   helper:    { label: "Helper",    cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300", Icon: Wrench },
 };
@@ -156,7 +186,19 @@ function LogsPageInner() {
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="text-sm font-bold text-white">{log.actorName}</span>
                         {roleChip && (
-                          <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-black ${roleChip.cls}`}>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-black ${roleChip.cls}`}
+                            style={
+                              log.actorRole === "owner"
+                                ? {
+                                    background:
+                                      "linear-gradient(90deg, rgba(245,158,11,0.18) 0%, rgba(251,191,36,0.28) 50%, rgba(245,158,11,0.18) 100%)",
+                                    backgroundSize: "200% auto",
+                                    animation: "mj-owner-shimmer 3.5s linear infinite",
+                                  }
+                                : undefined
+                            }
+                          >
                             <roleChip.Icon className="h-2.5 w-2.5" />
                             {roleChip.label}
                           </span>

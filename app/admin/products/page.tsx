@@ -804,7 +804,7 @@ export default function ProductsPage() {
 
   /* ── Delete ── */
   async function deleteProduct(id: number) {
-    if (role !== "admin") { toast.error(translate("admin.toast.adminOnly")); return; }
+    if (role !== "admin" && role !== "owner") { toast.error(translate("admin.toast.adminOnly")); return; }
     try {
       setSavingDeleteId(id);
       const res = await fetch("/api/delete-product", {

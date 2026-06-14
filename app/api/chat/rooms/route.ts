@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireActiveUser } from "../../../lib/auth/requireAuthContext";
+import { computeCustomerLevel } from "../../../../lib/loyalty/levels";
+import { loadLoyaltyThresholds } from "../../../lib/loyalty/thresholds";
 
 const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
 const AUTO_CLOSE_MS = 3 * 60 * 60 * 1000; // 3h unpaid → auto-close
@@ -45,12 +47,30 @@ export async function GET(req: Request) {
   }
   const roomList = rooms ?? [];
 
-  // Names
+  // Names + VIP tier
   const userIds = Array.from(new Set(roomList.map((r) => r.user_id)));
   const nameMap = new Map<string, string>();
+  const vipMap = new Map<string, string | null>();
   if (userIds.length > 0) {
-    const { data: profs } = await supabase.from("profiles").select("id, full_name").in("id", userIds);
-    (profs ?? []).forEach((p: any) => nameMap.set(p.id, p.full_name));
+    const { data: profs } = await supabase.from("profiles").select("id, full_name, vip_tier").in("id", userIds);
+    (profs ?? []).forEach((p: any) => {
+      nameMap.set(p.id, p.full_name);
+      vipMap.set(p.id, p.vip_tier ?? null);
+    });
+  }
+
+  // Customer loyalty level (only meaningful for staff viewing customers)
+  const levelMap = new Map<string, string>();
+  if (isStaff) {
+    try {
+      const thresholds = await loadLoyaltyThresholds(supabase);
+      const { data: statRows } = await supabase.rpc("customer_order_stats");
+      for (const s of (statRows ?? []) as Array<{ user_id: string; completed_count: number }>) {
+        levelMap.set(String(s.user_id), computeCustomerLevel(Number(s.completed_count ?? 0), thresholds).key);
+      }
+    } catch {
+      /* non-fatal */
+    }
   }
 
   // Order statuses (by order_ref)
@@ -104,6 +124,8 @@ export async function GET(req: Request) {
         id: r.id,
         userId: r.user_id,
         userName: nameMap.get(r.user_id) ?? "مستخدم",
+        customerLevel: levelMap.get(r.user_id) ?? null,
+        customerVip: vipMap.get(r.user_id) ?? null,
         title: (r.title as string) ?? null,
         orderRef: (r.order_ref as string) ?? null,
         orderStatus: r.order_ref ? orderStatusMap.get(r.order_ref) ?? null : null,

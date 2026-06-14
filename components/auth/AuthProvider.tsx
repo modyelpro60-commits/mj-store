@@ -26,6 +26,7 @@ type AuthProfile = {
   phone?: string | null;
   phone_verified?: boolean | null;
   verified?: boolean | null;
+  vip_tier?: string | null;
   permissions?: PermissionKey[];
 };
 

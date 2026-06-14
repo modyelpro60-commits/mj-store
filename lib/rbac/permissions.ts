@@ -46,6 +46,7 @@ export const PERMISSION_KEYS = [
   "add_payment_accounts",
   "edit_payment_accounts",
   "delete_payment_accounts",
+  "manage_payment_methods",
 
   // Analytics
   "view_analytics",
