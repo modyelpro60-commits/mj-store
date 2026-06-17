@@ -52,6 +52,7 @@ interface CrmStats {
   avg_order_value: number; last_order_at: string | null;
   level: string; level_label: string; level_emoji: string;
   health_score: number; open_tickets: number;
+  reviews_count: number;
 }
 
 interface OrderRow {
@@ -544,7 +545,7 @@ export default function CustomerCrmPage() {
       {/* ── Back button ── */}
       <div className="flex items-center gap-3">
         <Link
-          href="/admin/users"
+          href="/admin/customers"
           className="flex h-8 w-8 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.03] text-white/40 transition hover:border-purple-500/25 hover:text-white/70"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
@@ -567,7 +568,7 @@ export default function CustomerCrmPage() {
           {/* Avatar + health ring */}
           <div className="flex flex-col items-center gap-2">
             <div className="relative">
-              <UserAvatar role={profile.role} verified={profile.verified} size="2xl" />
+              <UserAvatar role={profile.role} verified={profile.verified} vipTier={profile.vip_tier} loyaltyLevel={stats.level} size="2xl" />
             </div>
             <HealthRing score={stats.health_score} />
           </div>
@@ -621,7 +622,7 @@ export default function CustomerCrmPage() {
           <div className="flex flex-col gap-2 sm:w-40 sm:shrink-0">
             <p className="text-[9px] font-black uppercase tracking-widest text-zinc-700 mb-1">Quick Actions</p>
             <Link
-              href={`/admin/chat?user=${profile.id}`}
+              href={chat.room_id ? `/admin/chat?room=${chat.room_id}` : "/admin/chat"}
               className="flex items-center gap-2 rounded-xl border border-white/[0.07] bg-white/[0.03] px-3 py-2 text-[11px] font-semibold text-white/45 transition hover:border-blue-500/25 hover:text-blue-300"
             >
               <MessageSquare className="h-3.5 w-3.5" />
@@ -720,7 +721,7 @@ export default function CustomerCrmPage() {
         <Tab label="Orders"    active={tab === "orders"}    onClick={() => setTab("orders")}    badge={orders.length} />
         <Tab label="Tickets"   active={tab === "tickets"}   onClick={() => setTab("tickets")}   badge={tickets.length} />
         <Tab label="Chat"      active={tab === "chat"}      onClick={() => setTab("chat")}      badge={chat.messages_count > 0 ? chat.messages_count : undefined} />
-        <Tab label="Reviews"   active={tab === "reviews"}   onClick={() => setTab("reviews")}   badge={reviews.length} />
+        <Tab label="Reviews"   active={tab === "reviews"}   onClick={() => setTab("reviews")}   badge={stats.reviews_count} />
         <Tab label="Notes"     active={tab === "notes"}     onClick={() => setTab("notes")}     badge={notes.length} />
       </motion.div>
 
@@ -1038,30 +1039,44 @@ export default function CustomerCrmPage() {
 
           {/* ── REVIEWS ── */}
           {tab === "reviews" && (
-            <Card title={`Reviews (${reviews.length})`}>
+            <Card
+              title="Reviews"
+              action={
+                <span className="text-[10px] font-bold text-zinc-500">
+                  {stats.reviews_count} total written
+                </span>
+              }
+            >
               {reviews.length === 0 ? (
                 <p className="px-4 py-10 text-center text-sm text-white/20">No reviews yet.</p>
               ) : (
-                <div className="divide-y divide-white/[0.03]">
-                  {reviews.map((r) => (
-                    <div key={r.id} className="px-4 py-3">
-                      <div className="flex items-center gap-2 mb-1">
-                        <div className="flex">
-                          {Array.from({ length: 5 }).map((_, i) => (
-                            <Star
-                              key={i}
-                              className={`h-3.5 w-3.5 ${i < r.rating ? "text-amber-400 fill-amber-400" : "text-zinc-700"}`}
-                            />
-                          ))}
+                <>
+                  <div className="divide-y divide-white/[0.03]">
+                    {reviews.map((r) => (
+                      <div key={r.id} className="px-4 py-3">
+                        <div className="flex items-center gap-2 mb-1">
+                          <div className="flex">
+                            {Array.from({ length: 5 }).map((_, i) => (
+                              <Star
+                                key={i}
+                                className={`h-3.5 w-3.5 ${i < r.rating ? "text-amber-400 fill-amber-400" : "text-zinc-700"}`}
+                              />
+                            ))}
+                          </div>
+                          <span className="text-[11px] text-zinc-600">
+                            {(r.products as { name?: string } | null)?.name ?? "Product"} · {fmtDate(r.created_at)}
+                          </span>
                         </div>
-                        <span className="text-[11px] text-zinc-600">
-                          {(r.products as { name?: string } | null)?.name ?? "Product"} · {fmtDate(r.created_at)}
-                        </span>
+                        <p className="text-[12.5px] text-white/65 leading-relaxed">{r.comment}</p>
                       </div>
-                      <p className="text-[12.5px] text-white/65 leading-relaxed">{r.comment}</p>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                  {stats.reviews_count > reviews.length && (
+                    <p className="border-t border-white/[0.04] px-4 py-2.5 text-center text-[10px] text-zinc-600">
+                      Showing latest {reviews.length} of {stats.reviews_count} reviews
+                    </p>
+                  )}
+                </>
               )}
             </Card>
           )}

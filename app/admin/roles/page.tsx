@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   Check,
   ChevronRight,
+  ChevronUp,
+  ChevronDown,
   Crown,
   Edit2,
   Info,
@@ -35,6 +37,7 @@ type Role = {
   is_system: boolean;
   is_protected: boolean;
   sort_order: number;
+  position: number;
   permission_count: number;
   user_count: number;
 };
@@ -112,6 +115,10 @@ function RolesContent() {
   const [deleteTarget, setDeleteTarget] = useState<Role | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
 
+  // Hierarchy
+  const [viewerPosition, setViewerPosition] = useState(0);
+  const [reordering, setReordering] = useState<string | null>(null);
+
   const authHeader = useCallback(
     () => ({ Authorization: `Bearer ${accessToken ?? ""}` }),
     [accessToken]
@@ -128,7 +135,10 @@ function RolesContent() {
       ]);
       const rolesJson = await rolesRes.json();
       const permsJson = await permsRes.json();
-      if (rolesJson.success) setRoles(rolesJson.data ?? []);
+      if (rolesJson.success) {
+        setRoles(rolesJson.data ?? []);
+        if (typeof rolesJson.viewer_position === "number") setViewerPosition(rolesJson.viewer_position);
+      }
       if (permsJson.success) setAllPermissions(permsJson.data ?? []);
     } catch {
       setError("Failed to load roles");
@@ -138,6 +148,25 @@ function RolesContent() {
   }
 
   useEffect(() => { loadRoles(); }, []);
+
+  // ── Reorder (move a role up/down in the hierarchy) ───────────────────────────
+  async function reorderRole(roleId: string, direction: "up" | "down") {
+    setReordering(roleId);
+    try {
+      const res = await fetch("/api/admin/roles/reorder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeader() },
+        body: JSON.stringify({ roleId, direction }),
+      });
+      const json = await res.json();
+      if (json.success) await loadRoles();
+      else setError(json.error ?? "Failed to reorder role");
+    } catch {
+      setError("Failed to reorder role");
+    } finally {
+      setReordering(null);
+    }
+  }
 
   // ── Editor open ─────────────────────────────────────────────────────────────
 
@@ -176,16 +205,21 @@ function RolesContent() {
     if (!editorRole) return;
     setEditorSaving(true);
     try {
-      // Save metadata
-      await fetch(`/api/admin/roles/${editorRole.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", ...authHeader() },
-        body: JSON.stringify({
-          name: editorName,
-          description: editorDesc || null,
-          color: editorColor,
-        }),
-      });
+      // Save metadata (name/description/color) — only for non-system roles, and
+      // surface any failure instead of silently ignoring it.
+      if (!editorRole.is_system) {
+        const metaRes = await fetch(`/api/admin/roles/${editorRole.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", ...authHeader() },
+          body: JSON.stringify({
+            name: editorName,
+            description: editorDesc || null,
+            color: editorColor,
+          }),
+        });
+        const metaJson = await metaRes.json();
+        if (!metaJson.success) throw new Error(metaJson.error || "Failed to save role details");
+      }
 
       // Save permissions
       const res = await fetch(`/api/admin/roles/${editorRole.id}/permissions`, {
@@ -336,6 +370,10 @@ function RolesContent() {
                 translate={translate}
                 onEdit={() => openEditor(role)}
                 onDelete={() => setDeleteTarget(role)}
+                movable={role.slug !== "owner" && viewerPosition > role.position}
+                reordering={reordering === role.id}
+                onMoveUp={() => reorderRole(role.id, "up")}
+                onMoveDown={() => reorderRole(role.id, "down")}
               />
             ))}
           </AnimatePresence>
@@ -780,12 +818,20 @@ function RoleCard({
   translate,
   onEdit,
   onDelete,
+  movable,
+  reordering,
+  onMoveUp,
+  onMoveDown,
 }: {
   role: Role;
   index: number;
   translate: (key: any) => string;
   onEdit: () => void;
   onDelete: () => void;
+  movable: boolean;
+  reordering: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
 }) {
   const isOwner = role.slug === "owner";
 
@@ -834,6 +880,39 @@ function RoleCard({
               </span>
             )}
           </div>
+        </div>
+
+        {/* Hierarchy position + reorder */}
+        <div className="flex flex-col items-end gap-1.5">
+          <span
+            className="rounded-lg border px-2 py-0.5 text-[10px] font-black tabular-nums"
+            style={{ borderColor: `${role.color}40`, background: `${role.color}14`, color: role.color }}
+            title="Hierarchy position"
+          >
+            #{role.position}
+          </span>
+          {movable && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onMoveUp}
+                disabled={reordering}
+                title="Move up"
+                className="grid h-6 w-6 place-items-center rounded-lg border border-white/[0.08] text-zinc-500 transition-all hover:border-purple-400/30 hover:text-purple-300 disabled:opacity-40"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={onMoveDown}
+                disabled={reordering}
+                title="Move down"
+                className="grid h-6 w-6 place-items-center rounded-lg border border-white/[0.08] text-zinc-500 transition-all hover:border-purple-400/30 hover:text-purple-300 disabled:opacity-40"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

@@ -196,7 +196,12 @@ export async function GET(
       chatMsgCount = Number(count ?? 0);
     }
 
-    // ── Reviews (last 10) ─────────────────────────────────────────────────
+    // ── Reviews (total count + last 10) ───────────────────────────────────
+    const { count: reviewsTotal } = await db
+      .from("product_reviews")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId);
+
     const { data: reviews } = await db
       .from("product_reviews")
       .select(`id, rating, comment, created_at,
@@ -340,6 +345,7 @@ export async function GET(
           level_emoji: levelDef.emoji,
           health_score: healthScore,
           open_tickets: openTickets,
+          reviews_count: Number(reviewsTotal ?? 0),
         },
         orders: mergedOrders,
         tickets: tickets ?? [],

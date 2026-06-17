@@ -104,10 +104,20 @@ export default function PaymentModal({
   const [placedRoomId, setPlacedRoomId] = useState<string | null>(null);
 
   /* ── Derived ── */
+  // USDT pricing is owned by the canonical payment method (Phase 2). Fall back
+  // to the store_settings values (usdtRate/usdtFeePct) until the method row is
+  // backfilled — keeps pricing identical during the transition.
+  const effUsdtRate =
+    isUsdt(selected) && selected?.usdt_rate_egp != null && selected.usdt_rate_egp > 0
+      ? selected.usdt_rate_egp : usdtRate;
+  const effUsdtFeePct =
+    isUsdt(selected) && selected?.usdt_fee_pct != null
+      ? selected.usdt_fee_pct : usdtFeePct;
+
   const usdtAmount = useMemo(() => {
-    if (!isUsdt(selected) || usdtRate <= 0) return 0;
-    return Math.ceil((subtotal / usdtRate) * (1 + usdtFeePct / 100) * 100) / 100;
-  }, [selected, usdtRate, usdtFeePct, subtotal]);
+    if (!isUsdt(selected) || effUsdtRate <= 0) return 0;
+    return Math.ceil((subtotal / effUsdtRate) * (1 + effUsdtFeePct / 100) * 100) / 100;
+  }, [selected, effUsdtRate, effUsdtFeePct, subtotal]);
 
   // The account shown on the pay screen (rotated pick, or the method's own value).
   const payAccount: DisplayAccount | null = useMemo(() => {

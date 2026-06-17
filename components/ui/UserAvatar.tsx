@@ -19,12 +19,18 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { useAvatarAssignments } from "../../lib/avatars/useAvatarAssignments";
+import { pickAvatarUrl } from "../../lib/avatars/resolveAvatar";
 
 export type AvatarType = "user" | "verified" | "helper" | "moderator" | "admin" | "owner";
 
 export interface UserAvatarProps {
   role?: string | null;
   verified?: boolean | null;
+  /** VIP tier key ('vip'|'trusted'|'verified') — used to resolve the assigned avatar. */
+  vipTier?: string | null;
+  /** Loyalty level key ('bronze'…'elite') — used to resolve the assigned avatar. */
+  loyaltyLevel?: string | null;
   size?: "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
   className?: string;
 }
@@ -196,13 +202,21 @@ function RankIcon({ type }: { type: AvatarType }) {
 export default function UserAvatar({
   role,
   verified,
+  vipTier,
+  loyaltyLevel,
   size = "md",
   className = "",
 }: UserAvatarProps) {
   const type   = resolveAvatarType(role, verified);
   const px     = SZ_PX[size];
   const [imgErr, setImgErr] = useState(false);
+  const [assignedErr, setAssignedErr] = useState(false);
   const isOwner = type === "owner";
+
+  // Admin-assigned base avatar (Role → VIP → Loyalty). Falls back to built-in art.
+  const assignments = useAvatarAssignments();
+  const assignedUrl = pickAvatarUrl(assignments, { role, vipTier, loyaltyLevel });
+  const showAssigned = !!assignedUrl && !assignedErr;
 
   // Crown badge offset scales with avatar size
   const crownSz: Record<NonNullable<UserAvatarProps["size"]>, string> = {
@@ -237,7 +251,17 @@ export default function UserAvatar({
           zIndex: 1,
         }}
       >
-        {imgErr ? (
+        {showAssigned ? (
+          // Admin-assigned avatar (external Supabase URL) — plain <img> avoids
+          // next/image remote-domain config.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={assignedUrl!}
+            alt={type}
+            className="w-full h-full object-cover object-top"
+            onError={() => setAssignedErr(true)}
+          />
+        ) : imgErr ? (
           <div className="w-full h-full" style={{ background: GRAD[type] }}>
             <RankIcon type={type} />
           </div>

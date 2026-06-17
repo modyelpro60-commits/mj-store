@@ -1,190 +1,206 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { LoaderCircle, ArrowRight } from "lucide-react";
+import Link from "next/link";
+import {
+  ArrowRight, Check, Eye, EyeOff, LoaderCircle, Lock, Mail, ShieldAlert,
+} from "lucide-react";
 import { toast } from "sonner";
-import { useLanguage } from "../../lib/i18n/LanguageProvider";
+import AuthShell from "../../components/auth/AuthShell";
+import AuthPreview from "../../components/auth/AuthPreview";
 import { getSupabaseBrowserClient } from "../../lib/supabase-browser";
 
-type AccountStatusParam = "suspended" | "banned" | null;
+const REMEMBER_KEY = "mj_login_email";
 
-function getAccountStatusParam(): AccountStatusParam {
-  if (typeof window === "undefined") return null;
-  const params = new URLSearchParams(window.location.search);
-  const t = params.get("accountStatus");
-  if (t === "suspended" || t === "banned") return t;
-  return null;
-}
-
-function renderEnforcementMessage(status: AccountStatusParam, translate: (k: string) => string) {
-  if (!status) return null;
-
-  const message =
-    status === "suspended"
-      ? translate("login.accountSuspended")
-      : translate("login.accountBanned");
-
-  return (
-    <div className="rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-      {message}
-    </div>
-  );
-}
-
+/* ════════════════════════════════════════════════════════════════
+   PAGE
+════════════════════════════════════════════════════════════════ */
 export default function LoginPage() {
   const router = useRouter();
-  const { translate } = useLanguage();
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
+  const [show, setShow]         = useState(false);
+  const [remember, setRemember] = useState(true);
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading]   = useState(false);
+  const [resetting, setResetting] = useState(false);
+  const [error, setError]       = useState<string | null>(null);
+  const [enforcement, setEnforcement] = useState<"suspended" | "banned" | null>(null);
 
-  const accountStatus = getAccountStatusParam();
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(REMEMBER_KEY);
+      if (saved) setEmail(saved);
+    } catch { /* ignore */ }
+    const p = new URLSearchParams(window.location.search).get("accountStatus");
+    if (p === "suspended" || p === "banned") setEnforcement(p);
+  }, []);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (loading) return;
-
-    setLoading(true);
-    setError(null);
-
+    setLoading(true); setError(null);
     try {
       const supabase = getSupabaseBrowserClient();
-      const { data: signInData, error: signInError } =
-        await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
       if (signInError) throw signInError;
 
-      const token = signInData.session?.access_token;
+      const token = data.session?.access_token;
       if (!token) throw new Error("No session token returned");
 
-      const meRes = await fetch("/api/auth/me", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
+      const meRes = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } });
       if (meRes.status === 403) {
-        let statusParam: AccountStatusParam = null;
-
+        let s: "suspended" | "banned" | null = null;
         try {
           const body = (await meRes.json()) as { error?: string };
           const msg = (body?.error ?? "").toLowerCase();
-          if (msg.includes("suspend")) statusParam = "suspended";
-          else if (msg.includes("ban")) statusParam = "banned";
-        } catch {
-          // ignore
-        }
-
-        const qs = statusParam ? `?accountStatus=${statusParam}` : "";
-        window.location.href = `/login${qs}`;
+          if (msg.includes("suspend")) s = "suspended"; else if (msg.includes("ban")) s = "banned";
+        } catch { /* ignore */ }
+        window.location.href = `/login${s ? `?accountStatus=${s}` : ""}`;
         return;
       }
+
+      try {
+        if (remember) localStorage.setItem(REMEMBER_KEY, email);
+        else localStorage.removeItem(REMEMBER_KEY);
+      } catch { /* ignore */ }
 
       router.push("/welcome?mode=login");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Login failed";
       setError(message);
-
       toast.error(message);
     } finally {
       setLoading(false);
     }
   }
 
+  async function onForgotPassword() {
+    if (resetting) return;
+    if (!email.trim()) { setError("Enter your email first, then tap Forgot password."); return; }
+    setResetting(true); setError(null);
+    try {
+      const supabase = getSupabaseBrowserClient();
+      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/login`,
+      });
+      if (resetErr) throw resetErr;
+      toast.success("Password reset link sent — check your inbox.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not send reset link.");
+    } finally {
+      setResetting(false);
+    }
+  }
+
   return (
-    <main className="min-h-screen bg-black text-white px-6 py-16 overflow-hidden">
-      <div className="mx-auto max-w-xl">
-        <motion.div
-          initial={{ opacity: 0, y: 18, filter: "blur(6px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          transition={{ duration: 0.45, ease: "easeOut" }}
-          className="rounded-[2rem] border border-white/10 bg-zinc-950/70 p-6 shadow-[0_30px_80px_rgba(0,0,0,0.35)] backdrop-blur-xl sm:p-8"
+    <AuthShell
+      brand={
+        <AuthPreview
+          headline={<>Your <span className="bg-gradient-to-r from-purple-300 to-fuchsia-300 bg-clip-text text-transparent">MJ Store</span> account</>}
+          subline="Orders, support, and rewards — all in one place."
+        />
+      }
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: "easeOut" }}
+      >
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white/40">
+          Sign in
+        </span>
+        <h2 className="mt-4 text-3xl font-black tracking-tight">Welcome back</h2>
+        <p className="mt-1.5 text-sm text-white/40">Sign in to continue to your MJ Store community.</p>
+
+        {enforcement && (
+          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{enforcement === "suspended"
+              ? "Your account is suspended. Contact support for assistance."
+              : "Your account has been banned and can no longer sign in."}</span>
+          </div>
+        )}
+
+        <form onSubmit={onSubmit} className="mt-7 space-y-4" noValidate>
+          {/* Email */}
+          <div>
+            <label htmlFor="email" className="mb-1.5 block text-[13px] font-bold text-white/70">Email</label>
+            <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 transition-colors focus-within:border-purple-400/50 focus-within:bg-purple-500/[0.04]">
+              <Mail className="h-4 w-4 text-white/30" />
+              <input
+                id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                required autoComplete="email" placeholder="you@example.com" disabled={loading}
+                className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-white/25"
+              />
+            </div>
+          </div>
+
+          {/* Password */}
+          <div>
+            <label htmlFor="password" className="mb-1.5 block text-[13px] font-bold text-white/70">Password</label>
+            <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 transition-colors focus-within:border-purple-400/50 focus-within:bg-purple-500/[0.04]">
+              <Lock className="h-4 w-4 text-white/30" />
+              <input
+                id="password" type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)}
+                required autoComplete="current-password" placeholder="••••••••" disabled={loading}
+                className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-white/25"
+              />
+              <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"}
+                className="rounded-lg p-1 text-white/30 transition-colors hover:text-white/70">
+                {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </div>
+
+          {/* Remember + forgot */}
+          <div className="flex items-center justify-between pt-0.5">
+            <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-white/50">
+              <span className="relative grid h-4 w-4 place-items-center">
+                <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}
+                  className="peer h-4 w-4 appearance-none rounded-[5px] border border-white/15 bg-white/[0.04] checked:border-purple-500 checked:bg-purple-600" />
+                <Check className="pointer-events-none absolute h-3 w-3 text-white opacity-0 peer-checked:opacity-100" />
+              </span>
+              Remember me
+            </label>
+            <button type="button" onClick={onForgotPassword} disabled={resetting}
+              className="text-[13px] font-semibold text-purple-300 transition-colors hover:text-purple-200 disabled:opacity-50">
+              {resetting ? "Sending…" : "Forgot password?"}
+            </button>
+          </div>
+
+          {error && (
+            <div className="rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>
+          )}
+
+          {/* Primary CTA */}
+          <motion.button
+            type="submit" disabled={loading} aria-busy={loading}
+            whileHover={loading ? undefined : { y: -2, boxShadow: "0 14px 50px rgba(168,85,247,0.45)" }}
+            whileTap={{ scale: 0.99 }}
+            className="flex h-13 w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-[15px] font-black text-white transition-all disabled:opacity-60"
+            style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7 55%,#d946ef)" }}
+          >
+            {loading ? <LoaderCircle className="h-5 w-5 animate-spin" /> : null}
+            {loading ? "Signing in…" : "Sign In"}
+            {!loading && <ArrowRight className="h-5 w-5" />}
+          </motion.button>
+        </form>
+
+        {/* Divider + secondary CTA */}
+        <div className="my-6 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-widest text-white/20">
+          <div className="h-px flex-1 bg-white/[0.08]" /> New to MJ Store? <div className="h-px flex-1 bg-white/[0.08]" />
+        </div>
+        <Link
+          href="/register"
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-white/10 bg-white/[0.03] text-sm font-bold text-white/70 transition-all hover:border-purple-500/30 hover:bg-purple-500/[0.06] hover:text-white"
         >
-          <div className="inline-flex items-center gap-2 rounded-full border border-purple-500/20 bg-purple-500/10 px-4 py-2 text-sm font-semibold text-purple-200">
-            {translate("login.title")}
-          </div>
-
-          <h1 className="mt-6 text-4xl font-black tracking-tight">{translate("login.title")}</h1>
-          <p className="mt-3 text-zinc-400 leading-6">
-            {translate("login.subtitle")}
-          </p>
-
-          <form onSubmit={onSubmit} className="mt-8 space-y-4">
-            {renderEnforcementMessage(accountStatus, translate)}
-
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-zinc-200">
-                {translate("login.emailLabel")}
-              </label>
-              <input
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                type="email"
-                required
-                autoComplete="email"
-                className="h-[48px] w-full rounded-2xl border border-white/10 bg-white/5 px-4 outline-none transition-colors placeholder:text-zinc-600 focus:border-purple-500/40 focus:bg-purple-500/10"
-                placeholder={translate("login.emailPlaceholder")}
-                disabled={loading}
-              />
-            </div>
-
-            <div>
-              <label className="mb-2 block text-sm font-semibold text-zinc-200">
-                {translate("login.passwordLabel")}
-              </label>
-              <input
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                type="password"
-                required
-                autoComplete="current-password"
-                className="h-[48px] w-full rounded-2xl border border-white/10 bg-white/5 px-4 outline-none transition-colors placeholder:text-zinc-600 focus:border-purple-500/40 focus:bg-purple-500/10"
-                placeholder={translate("login.passwordPlaceholder")}
-                disabled={loading}
-              />
-            </div>
-
-            {error ? (
-              <div className="rounded-2xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-200">
-                {error}
-              </div>
-            ) : null}
-
-            <motion.button
-              whileHover={{
-                boxShadow: "0 0 70px rgba(168,85,247,0.22)",
-                y: -2,
-              }}
-              whileTap={{ scale: 0.99 }}
-              disabled={loading}
-              className="flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-purple-500/30 bg-purple-600 font-bold text-white transition-all duration-300 hover:bg-purple-700 disabled:opacity-60"
-              aria-busy={loading}
-            >
-              {loading ? <LoaderCircle className="h-5 w-5 animate-spin" /> : null}
-              {loading ? translate("login.signingIn") : translate("login.button")}
-              <ArrowRight className="h-5 w-5" />
-            </motion.button>
-          </form>
-
-          <div className="mt-6 text-sm text-zinc-400">
-            {translate("login.noAccount")}{" "}
-            <a
-              href="/register"
-              className="text-purple-300 hover:text-purple-200 underline underline-offset-4"
-            >
-              {translate("login.createAccount")}
-            </a>
-          </div>
-        </motion.div>
-      </div>
-    </main>
+          Create Account
+        </Link>
+      </motion.div>
+    </AuthShell>
   );
 }

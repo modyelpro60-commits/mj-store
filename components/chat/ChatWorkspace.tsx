@@ -903,7 +903,7 @@ export default function ChatWorkspace({
                         : "hover:bg-white/[0.025]"}`}
                   >
                     <div className="relative flex-shrink-0">
-                      <UserAvatar role={null} size="md" />
+                      <UserAvatar role={null} vipTier={room.customerVip} loyaltyLevel={room.customerLevel} size="md" />
                       {room.unread && (
                         <span className="absolute -top-0.5 -end-0.5 h-2.5 w-2.5 rounded-full border-2 border-[#050512] bg-purple-500" />
                       )}

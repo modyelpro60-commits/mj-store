@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
   requirePermission,
-  requireOwner,
+  canManagePosition,
 } from "../../../lib/auth/requireAuthContext";
 
 const supabaseService = () =>
@@ -14,8 +14,9 @@ const supabaseService = () =>
 // ── GET /api/admin/roles ──────────────────────────────────────────────────────
 // Returns all roles with their permission counts and user counts.
 export async function GET(req: Request) {
+  let ctx: Awaited<ReturnType<typeof requirePermission>>;
   try {
-    await requirePermission(req, "manage_roles");
+    ctx = await requirePermission(req, "manage_roles");
   } catch (err) {
     if (err instanceof Response) return err;
     return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
@@ -24,6 +25,9 @@ export async function GET(req: Request) {
   try {
     const supabase = supabaseService();
 
+    // Order by sort_order at the DB level (always present); the hierarchy order
+    // by `position` is applied in JS below so this works even before the
+    // position column has been migrated.
     const { data: roles, error } = await supabase
       .from("roles")
       .select("*")
@@ -64,7 +68,21 @@ export async function GET(req: Request) {
       })
     );
 
-    return NextResponse.json({ success: true, data: enriched });
+    // Sort by hierarchy position (desc). Legacy fallback keeps this correct
+    // before the position column is migrated.
+    const LEGACY_POSITION: Record<string, number> = {
+      owner: 100, admin: 80, moderator: 60, helper: 40, user: 10,
+    };
+    const posOf = (r: any) =>
+      typeof r.position === "number" ? r.position : (LEGACY_POSITION[r.slug] ?? 50);
+    enriched.sort((a: any, b: any) => posOf(b) - posOf(a));
+
+    return NextResponse.json({
+      success: true,
+      data: enriched,
+      viewer_position: ctx.position,
+      viewer_role: ctx.role,
+    });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json({ success: false, error: message }, { status: 500 });
@@ -72,15 +90,15 @@ export async function GET(req: Request) {
 }
 
 // ── POST /api/admin/roles ─────────────────────────────────────────────────────
-// Creates a new role.
-// SECURITY: Owner-only — Admin has manage_roles permission but cannot create roles.
+// Creates a new role. Requires manage_roles. The new role is placed STRICTLY
+// below the creator in the hierarchy (Owner places it at the top non-owner slot).
 export async function POST(req: Request) {
-  let ctx: Awaited<ReturnType<typeof requireOwner>>;
+  let ctx: Awaited<ReturnType<typeof requirePermission>>;
   try {
-    ctx = await requireOwner(req);
+    ctx = await requirePermission(req, "manage_roles");
   } catch (err) {
     if (err instanceof Response) return err;
-    return NextResponse.json({ success: false, error: "Owner access required." }, { status: 403 });
+    return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
   }
 
   try {
@@ -111,14 +129,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: "A role with this name already exists" }, { status: 409 });
     }
 
-    // Get max sort_order
+    // New roles start at the BOTTOM of the staff hierarchy (just below the
+    // lowest non-"user" role) and are moved up via reorder. They are always
+    // placed strictly below the creator so the creator can manage them.
+    const { data: lowestStaff } = await supabase
+      .from("roles")
+      .select("position")
+      .neq("slug", "user")
+      .order("position", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    let newPosition = Number((lowestStaff as { position?: number } | null)?.position ?? 20) - 1;
+    if (newPosition < 11) newPosition = 11;
+    if (ctx.role !== "owner") newPosition = Math.min(newPosition, ctx.position - 1);
+
+    // Keep sort_order roughly consistent (legacy column) for any UI that reads it.
     const { data: maxOrder } = await supabase
       .from("roles")
       .select("sort_order")
       .order("sort_order", { ascending: false })
       .limit(1)
       .maybeSingle();
-
     const sortOrder = ((maxOrder as any)?.sort_order ?? 0) + 1;
 
     const { data: newRole, error: insertError } = await supabase
@@ -131,6 +162,7 @@ export async function POST(req: Request) {
         is_system: false,
         is_protected: false,
         sort_order: sortOrder,
+        position: newPosition,
       })
       .select()
       .single();

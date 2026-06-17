@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import {
   requirePermission,
-  requireOwner,
+  canManagePosition,
 } from "../../../../../lib/auth/requireAuthContext";
 import {
   PERMISSION_KEYS,
@@ -14,6 +14,13 @@ const supabaseService = () =>
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
+
+const LEGACY_POSITION: Record<string, number> = {
+  owner: 100, admin: 80, moderator: 60, helper: 40, user: 10,
+};
+function rolePosition(row: { position?: number; slug?: string }): number {
+  return typeof row.position === "number" ? row.position : (LEGACY_POSITION[row.slug ?? ""] ?? 50);
+}
 
 // ── GET /api/admin/roles/[roleId]/permissions ─────────────────────────────────
 export async function GET(
@@ -65,12 +72,12 @@ export async function PUT(
 ) {
   const { roleId } = await params;
 
-  let ctx: Awaited<ReturnType<typeof requireOwner>>;
+  let ctx: Awaited<ReturnType<typeof requirePermission>>;
   try {
-    ctx = await requireOwner(req);
+    ctx = await requirePermission(req, "manage_roles");
   } catch (err) {
     if (err instanceof Response) return err;
-    return NextResponse.json({ success: false, error: "Owner access required." }, { status: 403 });
+    return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
   }
 
   try {
@@ -89,6 +96,14 @@ export async function PUT(
     if ((role as any).slug === "owner") {
       return NextResponse.json(
         { success: false, error: "The Owner role has unrestricted access and cannot be edited." },
+        { status: 403 }
+      );
+    }
+
+    // Hierarchy: can only edit permissions of roles strictly below your own rank.
+    if (!canManagePosition(ctx, rolePosition(role as any))) {
+      return NextResponse.json(
+        { success: false, error: "You cannot edit permissions of a role at or above your own rank." },
         { status: 403 }
       );
     }
@@ -156,12 +171,12 @@ export async function PATCH(
 ) {
   const { roleId } = await params;
 
-  let ctx: Awaited<ReturnType<typeof requireOwner>>;
+  let ctx: Awaited<ReturnType<typeof requirePermission>>;
   try {
-    ctx = await requireOwner(req);
+    ctx = await requirePermission(req, "manage_roles");
   } catch (err) {
     if (err instanceof Response) return err;
-    return NextResponse.json({ success: false, error: "Owner access required." }, { status: 403 });
+    return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
   }
 
   try {
@@ -180,6 +195,14 @@ export async function PATCH(
     if ((role as any).slug === "owner") {
       return NextResponse.json(
         { success: false, error: "The Owner role cannot be edited." },
+        { status: 403 }
+      );
+    }
+
+    // Hierarchy: can only edit permissions of roles strictly below your own rank.
+    if (!canManagePosition(ctx, rolePosition(role as any))) {
+      return NextResponse.json(
+        { success: false, error: "You cannot edit permissions of a role at or above your own rank." },
         { status: 403 }
       );
     }

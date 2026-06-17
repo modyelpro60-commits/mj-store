@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { ChevronDown, Crown, LoaderCircle, Trophy } from "lucide-react";
+import { ChevronDown, Crown, ExternalLink, LoaderCircle, Trophy } from "lucide-react";
+import Link from "next/link";
 import { useAuth } from "../auth/AuthProvider";
 import { useLanguage } from "../../lib/i18n/LanguageProvider";
 import UserAvatar from "../ui/UserAvatar";
@@ -111,11 +112,14 @@ export default function TopCustomersPanel() {
                       {i < 3 ? <Crown className="h-4 w-4" /> : i + 1}
                     </div>
                     {/* Avatar */}
-                    <UserAvatar role={null} size="sm" className="shrink-0" />
+                    <UserAvatar role={null} vipTier={e.vip_tier} loyaltyLevel={e.level} size="sm" className="shrink-0" />
                     {/* Identity */}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <p className="truncate text-sm font-bold text-white">{e.name}</p>
+                        {e.username && (
+                          <span className="truncate text-[10px] text-zinc-600">@{e.username}</span>
+                        )}
                         <CustomerLevelBadge level={e.level} size="xs" showLabel={false} />
                         <VipBadge tier={e.vip_tier} size="xs" />
                       </div>
@@ -136,6 +140,18 @@ export default function TopCustomersPanel() {
                       <p className="text-sm font-black tabular-nums" style={{ color: metric === "revenue" ? rankColor : "#fff" }}>{egp(e.total_spent)}</p>
                       <p className="text-[9px] uppercase tracking-wide text-zinc-600">{translate("admin.leaderboard.spent")}</p>
                     </div>
+                    {/* Public profile link */}
+                    {e.username && (
+                      <Link
+                        href={`/profile/${e.username}`}
+                        target="_blank"
+                        title={`View @${e.username}'s public profile`}
+                        className="shrink-0 flex h-7 w-7 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.03] text-zinc-600 transition hover:border-purple-500/25 hover:text-purple-400"
+                        onClick={(ev) => ev.stopPropagation()}
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                      </Link>
+                    )}
                   </motion.div>
                 );
               })}

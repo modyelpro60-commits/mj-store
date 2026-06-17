@@ -121,6 +121,13 @@ export interface PaymentMethod {
   last_success_at: string | null;
   rotation_mode: RotationMode;
   active_account_id: string | null;
+  /**
+   * USDT pricing — owned by the canonical method (Phase 2 canonicalization).
+   * Only meaningful on the USDT method; null when unset (falls back to
+   * store_settings during the transition).
+   */
+  usdt_rate_egp: number | null;
+  usdt_fee_pct: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -145,6 +152,8 @@ export interface PaymentMethodInput {
   sort_order?: number;
   rotation_mode?: RotationMode;
   active_account_id?: string | null;
+  usdt_rate_egp?: number | null;
+  usdt_fee_pct?: number | null;
 }
 
 /** Build a URL-safe slug from a human name. */
@@ -194,6 +203,8 @@ export function normalizePaymentMethod(row: any): PaymentMethod {
     last_success_at: row.last_success_at ?? null,
     rotation_mode: (ROTATION_MODES as string[]).includes(row.rotation_mode) ? (row.rotation_mode as RotationMode) : "manual",
     active_account_id: row.active_account_id ?? null,
+    usdt_rate_egp: row.usdt_rate_egp != null && row.usdt_rate_egp !== "" ? Number(row.usdt_rate_egp) : null,
+    usdt_fee_pct:  row.usdt_fee_pct  != null && row.usdt_fee_pct  !== "" ? Number(row.usdt_fee_pct)  : null,
     created_at: row.created_at ?? "",
     updated_at: row.updated_at ?? "",
   };

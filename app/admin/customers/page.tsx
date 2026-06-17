@@ -121,7 +121,7 @@ export default function CustomersPage() {
                 <tr key={r.id} className="group hover:bg-white/[0.02] transition-colors">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <UserAvatar role={r.role} verified={r.verified} size="sm" />
+                      <UserAvatar role={r.role} verified={r.verified} vipTier={r.vip_tier} loyaltyLevel={r.level} size="sm" />
                       <div>
                         <p className="text-[13px] font-bold text-white/80 leading-none mb-0.5">{r.full_name ?? "—"}</p>
                         <p className="text-[11px] text-zinc-600">{r.email ?? "—"}</p>

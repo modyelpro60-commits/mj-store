@@ -24,6 +24,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useAuth } from "../../../components/auth/AuthProvider";
+import UserAvatar from "../../../components/ui/UserAvatar";
 
 /* ════════════════ Types ════════════════ */
 type TicketStatus = "open"|"waiting_customer"|"waiting_staff"|"in_progress"|"resolved"|"closed";
@@ -126,11 +127,8 @@ function MsgBubble({ msg }: { msg: Message }) {
       transition={{ duration: 0.2 }}
       className={`flex gap-3 ${msg.isOwn ? "flex-row-reverse" : "flex-row"} ${msg.isInternal ? "opacity-75" : ""}`}
     >
-      <div className={`mt-0.5 h-7 w-7 flex-shrink-0 rounded-full grid place-items-center text-[10px] font-black
-        ${msg.isOwn
-          ? "bg-purple-600/50 text-purple-200 border border-purple-500/30"
-          : "bg-zinc-700/60 text-zinc-300 border border-white/[0.07]"}`}>
-        {msg.senderName.charAt(0).toUpperCase()}
+      <div className="mt-0.5 flex-shrink-0">
+        <UserAvatar role={msg.senderRole} size="sm" />
       </div>
       <div className={`flex max-w-[75%] flex-col gap-1 ${msg.isOwn ? "items-end" : "items-start"}`}>
         <div className="flex items-center gap-2">

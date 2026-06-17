@@ -10,9 +10,26 @@ export type UserStatus = "Active" | "Suspended" | "Banned";
 export type AuthContext = {
   userId: string;
   role: UserRole;
+  /** Raw role slug from the DB (may be a custom/dynamic role, e.g. "queen"). */
+  roleSlug: string;
+  /** Hierarchy position of the user's role. Higher = more authority. Owner = ∞. */
+  position: number;
   status: UserStatus;
   permissions: PermissionKey[];
 };
+
+/**
+ * Hierarchy check: can the actor manage something at `targetPosition`?
+ * Owner can always manage everything; otherwise the actor must sit STRICTLY
+ * above the target in the hierarchy.
+ */
+export function canManagePosition(
+  ctx: { role: string; position: number },
+  targetPosition: number
+): boolean {
+  if (ctx.role === "owner") return true;
+  return ctx.position > targetPosition;
+}
 
 const ROLE_OPTIONS: UserRole[] = ["user", "helper", "moderator", "admin", "owner"];
 const STATUS_OPTIONS: UserStatus[] = ["Active", "Suspended", "Banned"];
@@ -130,9 +147,41 @@ export async function getAuthContext(req: Request): Promise<AuthContext> {
   const roleId = (profile.role_id as string | null) ?? null;
   const permissions = await loadPermissions(supabaseService, userId, role, roleId);
 
+  // ── Hierarchy position + raw (possibly custom) slug ──────────────────────────
+  const rawSlug = ((): string => {
+    if (typeof profile.role === "string") {
+      const v = profile.role.trim().toLowerCase();
+      if (v === "customer" || v === "member") return "user";
+      return v || "user";
+    }
+    return "user";
+  })();
+
+  // Legacy fallback positions (used if the position column isn't migrated yet).
+  const LEGACY_POSITION: Record<string, number> = {
+    owner: 100, admin: 80, moderator: 60, helper: 40, user: 10,
+  };
+  let position = LEGACY_POSITION[role] ?? 50;
+  let roleSlug = rawSlug;
+  {
+    const base = supabaseService.from("roles").select("slug, position");
+    const { data: roleRow } = roleId
+      ? await base.eq("id", roleId).maybeSingle()
+      : await base.eq("slug", rawSlug).maybeSingle();
+    if (roleRow) {
+      const pos = (roleRow as { position?: number }).position;
+      if (typeof pos === "number") position = pos;
+      roleSlug = (roleRow as { slug?: string }).slug ?? rawSlug;
+    }
+  }
+  // Owner is always the top of the hierarchy, regardless of stored position.
+  if (role === "owner") position = Number.MAX_SAFE_INTEGER;
+
   return {
     userId,
     role,
+    roleSlug,
+    position,
     status: normalizeStatus(profile.status),
     permissions,
   };

@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "../../../components/auth/AuthProvider";
+import AvatarAssignmentsManager from "../../../components/admin/AvatarAssignmentsManager";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -56,8 +57,9 @@ const RARITY_CLZ: Record<string, string> = {
   legendary: "border-amber-500/30 bg-amber-500/15 text-amber-200",
 };
 
+// VIP / loyalty keys are canonical; role keys are loaded dynamically from the DB
+// so newly-created roles appear here automatically.
 const ASSIGNMENT_KEYS: Record<string, string[]> = {
-  role:    ["helper","moderator","admin","owner"],
   vip:     ["silver","gold","platinum","diamond"],
   loyalty: ["bronze","silver","gold","platinum","diamond"],
 };
@@ -69,6 +71,7 @@ export default function FramesPage() {
 
   const [frames,      setFrames]      = useState<FrameDef[]>([]);
   const [assignments, setAssignments] = useState<FrameAssignment[]>([]);
+  const [roleKeys,    setRoleKeys]    = useState<string[]>([]);   // dynamic role slugs from DB
   const [loading,     setLoading]     = useState(true);
   const [error,       setError]       = useState<string | null>(null);
 
@@ -113,14 +116,17 @@ export default function FramesPage() {
     setLoading(true);
     setError(null);
     try {
-      const [fRes, aRes] = await Promise.all([
+      const [fRes, aRes, rRes] = await Promise.all([
         fetch("/api/admin/frames",        { headers: headers() }),
         fetch("/api/admin/frames/assign", { headers: headers() }),
+        fetch("/api/admin/roles",         { headers: headers() }),
       ]);
       const fJson = await fRes.json() as { success: boolean; data?: FrameDef[] };
       const aJson = await aRes.json() as { success: boolean; data?: FrameAssignment[] };
+      const rJson = await rRes.json() as { success: boolean; data?: Array<{ slug: string }> };
       if (fJson.success) setFrames(fJson.data ?? []);
       if (aJson.success) setAssignments(aJson.data ?? []);
+      if (rJson.success) setRoleKeys((rJson.data ?? []).map((r) => r.slug).filter((s) => s !== "user"));
     } catch {
       setError("Failed to load frames.");
     } finally {
@@ -440,6 +446,9 @@ export default function FramesPage() {
         </motion.div>
       )}
 
+      {/* ── Avatar Manager (role / vip / loyalty base avatars) ───────────── */}
+      <AvatarAssignmentsManager />
+
       {/* ── Create frame modal ───────────────────────────────────────────── */}
       <AnimatePresence>
         {showCreate && (
@@ -586,7 +595,7 @@ export default function FramesPage() {
                   <select value={asnKey} onChange={(e) => setAsnKey(e.target.value)}
                     className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-sm focus:outline-none" required>
                     <option value="">Select key…</option>
-                    {(ASSIGNMENT_KEYS[asnType] ?? []).map((k) => (
+                    {(asnType === "role" ? roleKeys : (ASSIGNMENT_KEYS[asnType] ?? [])).map((k) => (
                       <option key={k} value={k}>{k}</option>
                     ))}
                   </select>

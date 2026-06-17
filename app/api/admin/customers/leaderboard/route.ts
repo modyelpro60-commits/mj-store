@@ -13,6 +13,7 @@ const supabaseService = () =>
 export type LeaderboardEntry = {
   user_id: string;
   name: string;
+  username: string | null;
   vip_tier: string | null;
   level: string;
   orders: number;
@@ -64,13 +65,13 @@ export async function GET(req: Request) {
 
     // Resolve names + VIP tiers in one query
     const ids = rows.map((r) => String(r.user_id));
-    const profMap = new Map<string, { name: string; vip: string | null }>();
+    const profMap = new Map<string, { name: string; username: string | null; vip: string | null }>();
     const { data: profs } = await supabase
       .from("profiles")
-      .select("id, full_name, email, vip_tier")
+      .select("id, full_name, email, username, vip_tier")
       .in("id", ids);
-    for (const p of (profs ?? []) as Array<{ id: string; full_name: string | null; email: string | null; vip_tier: string | null }>) {
-      profMap.set(p.id, { name: p.full_name ?? p.email ?? "—", vip: p.vip_tier ?? null });
+    for (const p of (profs ?? []) as Array<{ id: string; full_name: string | null; email: string | null; username: string | null; vip_tier: string | null }>) {
+      profMap.set(p.id, { name: p.full_name ?? p.email ?? "—", username: p.username ?? null, vip: p.vip_tier ?? null });
     }
 
     const entries: LeaderboardEntry[] = rows.map((r) => {
@@ -79,10 +80,11 @@ export async function GET(req: Request) {
       const spent = Number(r.total_spent ?? 0);
       const prof = profMap.get(String(r.user_id));
       return {
-        user_id: String(r.user_id),
-        name: prof?.name ?? "—",
-        vip_tier: prof?.vip ?? null,
-        level: computeCustomerLevel(completed, thresholds).key,
+        user_id:  String(r.user_id),
+        name:     prof?.name     ?? "—",
+        username: prof?.username ?? null,
+        vip_tier: prof?.vip      ?? null,
+        level:    computeCustomerLevel(completed, thresholds).key,
         orders,
         completed,
         total_spent: spent,

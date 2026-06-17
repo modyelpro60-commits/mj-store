@@ -46,22 +46,7 @@ type AdminUserRow = {
 
 type UsersApiResponse = { success: boolean; data?: AdminUserRow[]; error?: string };
 type ActionApiResponse = { success: boolean; error?: string };
-
-const ROLE_LABEL_KEYS: Record<RoleOption, "admin.users.role.user" | "admin.users.role.helper" | "admin.users.role.moderator" | "admin.users.role.admin" | "admin.users.role.owner"> = {
-  user:      "admin.users.role.user",
-  helper:    "admin.users.role.helper",
-  moderator: "admin.users.role.moderator",
-  admin:     "admin.users.role.admin",
-  owner:     "admin.users.role.owner",
-};
-
-function roleBadgeCls(role: RoleOption) {
-  if (role === "owner")     return "border-amber-400/30 bg-amber-500/15 text-amber-200";
-  if (role === "admin")     return "border-purple-400/30 bg-purple-500/15 text-purple-200";
-  if (role === "moderator") return "border-blue-400/25 bg-blue-500/10 text-blue-200";
-  if (role === "helper")    return "border-fuchsia-400/25 bg-fuchsia-500/10 text-fuchsia-200";
-  return "border-white/10 bg-white/5 text-zinc-400";
-}
+type DbRole = { slug: string; name: string; color: string; position: number };
 
 function statusBadgeCls(status: StatusOption) {
   if (status === "Active")    return "border-emerald-500/25 bg-emerald-500/10 text-emerald-200";
@@ -117,12 +102,29 @@ function UsersPageInner() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("All");
   const [error, setError] = useState("");
   const [savingUserId, setSavingUserId] = useState<string | null>(null);
+  const [dbRoles, setDbRoles] = useState<DbRole[]>([]);
 
   useEffect(() => {
     if (isLoading) return;
     if (status && status !== "Active") return;
     if (role !== "admin" && role !== "owner") router.replace("/");
   }, [isLoading, role, status, router]);
+
+  // Roles are dynamic — load the full list from the DB for the selectors/badges.
+  useEffect(() => {
+    if (!accessToken) return;
+    fetch("/api/admin/roles", { headers: { Authorization: `Bearer ${accessToken}` } })
+      .then((r) => r.json())
+      .then((j: { success: boolean; data?: DbRole[] }) => { if (j.success) setDbRoles(j.data ?? []); })
+      .catch(() => { /* keep legacy fallback */ });
+  }, [accessToken]);
+
+  // Slug list for dropdowns (falls back to the built-in roles if the fetch fails).
+  const roleSlugs: string[] = dbRoles.length ? dbRoles.map((r) => r.slug) : [...ROLE_OPTIONS];
+  const roleMeta = (slug: string) => {
+    const r = dbRoles.find((x) => x.slug === slug);
+    return { name: r?.name ?? slug, color: r?.color ?? "#6b7280" };
+  };
 
   const queryString = useMemo(() => {
     const params = new URLSearchParams();
@@ -161,7 +163,7 @@ function UsersPageInner() {
     }
   }
 
-  async function setUserRole(userId: string, nextRole: RoleOption) {
+  async function setUserRole(userId: string, nextRole: string) {
     try {
       setSavingUserId(userId);
       const res = await fetch("/api/admin/users/set-role", {
@@ -312,7 +314,7 @@ function UsersPageInner() {
         <FilterPill
           value={roleFilter}
           onChange={(v) => setRoleFilter(v as RoleFilter)}
-          options={ROLE_OPTIONS}
+          options={roleSlugs}
           allLabel={translate("admin.users.filter.allRoles")}
         />
 
@@ -337,7 +339,8 @@ function UsersPageInner() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {users.map((u, i) => {
             const isSelf = adminId ? u.id === adminId : false;
-            const roleValue = (ROLE_OPTIONS.includes(u.role as RoleOption) ? u.role : "user") as RoleOption;
+            const roleValue = u.role ?? "user";
+            const meta = roleMeta(roleValue);
             const isSaving = savingUserId === u.id;
 
             return (
@@ -365,16 +368,18 @@ function UsersPageInner() {
                 {/* Badges row */}
                 <div className="mt-3 flex flex-wrap gap-2">
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${roleBadgeCls(roleValue)}`}
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide"
                     style={
                       roleValue === "owner"
                         ? {
+                            borderColor: "rgba(245,158,11,0.3)",
+                            color: "#fde68a",
                             background:
                               "linear-gradient(90deg, rgba(245,158,11,0.18) 0%, rgba(251,191,36,0.30) 50%, rgba(245,158,11,0.18) 100%)",
                             backgroundSize: "200% auto",
                             animation: "mj-owner-shimmer 3.5s linear infinite",
                           }
-                        : undefined
+                        : { borderColor: `${meta.color}55`, background: `${meta.color}1f`, color: meta.color }
                     }
                   >
                     {roleValue === "owner" && (
@@ -383,7 +388,7 @@ function UsersPageInner() {
                         <rect x="1.5" y="7.5" width="7" height="1.3" rx="0.4" fill="currentColor" fillOpacity="0.9"/>
                       </svg>
                     )}
-                    {translate(ROLE_LABEL_KEYS[roleValue])}
+                    {meta.name}
                   </span>
                   <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide ${statusBadgeCls(u.status)}`}>
                     {u.status}
@@ -419,8 +424,8 @@ function UsersPageInner() {
                         </p>
                         <StatusDropdown
                           value={roleValue}
-                          onChange={(v) => setUserRole(u.id, v as RoleOption)}
-                          options={ROLE_OPTIONS}
+                          onChange={(v) => setUserRole(u.id, v)}
+                          options={roleSlugs}
                           disabled={isSaving}
                         />
                       </div>

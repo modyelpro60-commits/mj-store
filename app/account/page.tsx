@@ -13,11 +13,14 @@ import {
   Clock3,
   Crown,
   DollarSign,
+  Eye,
+  EyeOff,
   Globe,
   Layers,
   Bell,
   Headphones,
   LoaderCircle,
+  Lock,
   MessageCircle,
   Package,
   Package2,
@@ -282,6 +285,46 @@ export default function AccountPage() {
   useEffect(() => {
     if (profile?.username) setUsernameInput(profile.username);
   }, [profile?.username]);
+
+  // Privacy settings (Profile V2)
+  const [privacy, setPrivacy] = useState({
+    show_orders_count:     true,
+    show_total_spent:      true,
+    show_reviews:          true,
+    show_recent_purchases: true,
+  });
+  const [privacySaving, setPrivacySaving] = useState<string | null>(null); // which key is saving
+
+  useEffect(() => {
+    if (!accessToken) return;
+    fetch("/api/account/privacy", { headers: { Authorization: `Bearer ${accessToken}` } })
+      .then((r) => r.json())
+      .then((j: { success: boolean; privacy?: typeof privacy }) => {
+        if (j.success && j.privacy) setPrivacy(j.privacy);
+      })
+      .catch(() => { /* non-fatal */ });
+  }, [accessToken]);
+
+  async function togglePrivacy(key: keyof typeof privacy) {
+    if (!accessToken || privacySaving) return;
+    const next = !privacy[key];
+    setPrivacy((p) => ({ ...p, [key]: next }));
+    setPrivacySaving(key);
+    try {
+      const r = await fetch("/api/account/privacy", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ [key]: next }),
+      });
+      const j = await r.json() as { success: boolean; privacy?: typeof privacy };
+      if (j.success && j.privacy) setPrivacy(j.privacy);
+      else setPrivacy((p) => ({ ...p, [key]: !next })); // revert
+    } catch {
+      setPrivacy((p) => ({ ...p, [key]: !next })); // revert on error
+    } finally {
+      setPrivacySaving(null);
+    }
+  }
 
   useEffect(() => {
     if (!accessToken) return;
@@ -842,6 +885,85 @@ export default function AccountPage() {
               </motion.p>
             )}
           </div>
+
+          {/* ── Privacy Settings ── */}
+          <div className="mt-5 border-t border-white/[0.05] pt-5">
+            <div className="mb-3 flex items-center gap-2">
+              <Lock className="h-3.5 w-3.5 text-zinc-600" />
+              <p className="text-[11px] font-black uppercase tracking-widest text-zinc-600">
+                Privacy Settings
+              </p>
+            </div>
+            <p className="mb-3.5 text-[11px] leading-relaxed text-zinc-700">
+              Control what visitors can see on your public profile. All settings are enabled by default.
+            </p>
+            <div className="space-y-2">
+              {(
+                [
+                  { key: "show_orders_count"     as const, label: "Show Orders Count",     desc: "Total & completed orders" },
+                  { key: "show_total_spent"       as const, label: "Show Total Spent",      desc: "Amount spent on orders" },
+                  { key: "show_reviews"           as const, label: "Show Reviews",          desc: "Review count & latest reviews" },
+                  { key: "show_recent_purchases"  as const, label: "Show Recent Purchases", desc: "Last 5 completed purchases" },
+                ] as const
+              ).map(({ key, label, desc }) => {
+                const enabled = privacy[key];
+                const saving  = privacySaving === key;
+                return (
+                  <div
+                    key={key}
+                    className="flex items-center justify-between gap-4 rounded-xl border border-white/[0.05] bg-zinc-900/40 px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-bold text-zinc-300">{label}</p>
+                      <p className="text-[10px] text-zinc-700">{desc}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => togglePrivacy(key)}
+                      disabled={!!saving}
+                      aria-label={`${enabled ? "Hide" : "Show"} ${label}`}
+                      className={[
+                        "relative flex h-6 w-11 shrink-0 items-center rounded-full border transition-all duration-200",
+                        enabled
+                          ? "border-emerald-500/40 bg-emerald-500/25"
+                          : "border-white/[0.08] bg-white/[0.04]",
+                        saving ? "opacity-50 cursor-wait" : "cursor-pointer",
+                      ].join(" ")}
+                    >
+                      <span
+                        className={[
+                          "absolute left-0.5 flex h-5 w-5 items-center justify-center rounded-full border transition-all duration-200",
+                          enabled
+                            ? "translate-x-5 border-emerald-400/40 bg-emerald-400 text-zinc-900"
+                            : "translate-x-0 border-zinc-700 bg-zinc-700 text-zinc-400",
+                        ].join(" ")}
+                      >
+                        {saving
+                          ? <LoaderCircle className="h-2.5 w-2.5 animate-spin" />
+                          : enabled
+                          ? <Eye    className="h-2.5 w-2.5" />
+                          : <EyeOff className="h-2.5 w-2.5" />
+                        }
+                      </span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* ── Preview button ── */}
+          {profile?.username && (
+            <Link
+              href={`/profile/${profile.username}`}
+              target="_blank"
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-purple-500/20 bg-purple-500/[0.06] px-4 py-2.5 text-sm font-bold text-purple-300 transition hover:border-purple-400/35 hover:bg-purple-500/10"
+            >
+              <Globe className="h-4 w-4" />
+              Preview Public Profile
+              <ArrowRight className="h-3.5 w-3.5 ml-1" />
+            </Link>
+          )}
         </motion.div>
 
         {/* ══════════════════════════════════

@@ -1,224 +1,303 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
-import { getSupabaseBrowserClient } from "../../lib/supabase-browser";
+import { AnimatePresence, motion } from "framer-motion";
+import Link from "next/link";
 import {
-  ArrowRight,
-  Check,
-  Loader2,
-  Lock,
-  Mail,
-  Send,
-  ShieldCheck,
-  User,
+  ArrowLeft, ArrowRight, Check, Eye, EyeOff, Info, Loader2, Lock, Mail,
+  MailCheck, Pencil, RotateCcw, User,
 } from "lucide-react";
 import { toast } from "sonner";
-import { useLanguage } from "../../lib/i18n/LanguageProvider";
+import AuthShell from "../../components/auth/AuthShell";
+import AuthPreview from "../../components/auth/AuthPreview";
+import OtpInput from "../../components/auth/OtpInput";
+import { getSupabaseBrowserClient } from "../../lib/supabase-browser";
 
+const RESEND_SECONDS = 60;
+
+/* ════════════════════════════════════════════════════════════════
+   PAGE
+════════════════════════════════════════════════════════════════ */
 export default function RegisterPage() {
   const router = useRouter();
-  const { language, translate } = useLanguage();
-  const dir = language === "ar" ? "rtl" : "ltr";
 
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [step, setStep] = useState<"details" | "verify">("details");
+  const [name, setName]         = useState("");
+  const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const [show, setShow]         = useState(false);
+  const [code, setCode]         = useState("");
 
-  const [codeSent, setCodeSent] = useState(false);
-  const [emailVerified, setEmailVerified] = useState(false);
-
-  const [sending, setSending] = useState(false);
+  const [sending, setSending]   = useState(false);
   const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState(false);   // success animation
   const [creating, setCreating] = useState(false);
+  const [error, setError]       = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
 
-  function onEmailChange(v: string) {
-    setEmail(v);
-    if (emailVerified || codeSent) {
-      setEmailVerified(false);
-      setCodeSent(false);
-      setCode("");
-    }
-  }
+  const createdRef = useRef(false);
 
-  async function sendCode() {
+  // resend countdown
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setInterval(() => setResendIn((s) => (s <= 1 ? 0 : s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [resendIn]);
+
+  async function sendCode(initial: boolean) {
     if (sending) return;
-    if (!email.trim()) return toast.error(translate("register.toast.enterEmail"));
-    setSending(true);
+    if (initial) {
+      if (!name.trim())          { setError("Please enter your full name."); return; }
+      if (!/.+@.+\..+/.test(email)) { setError("Please enter a valid email."); return; }
+      if (password.length < 6)   { setError("Password must be at least 6 characters."); return; }
+    }
+    setSending(true); setError(null);
     try {
       const res = await fetch("/api/verify/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
       const d = await res.json();
       if (d.success) {
-        setCodeSent(true);
-        toast.success(translate("register.toast.codeSent"));
+        setStep("verify");
+        setResendIn(RESEND_SECONDS);
+        if (!initial) toast.success("A new code is on its way.");
       } else {
-        toast.error(d.error ?? translate("register.toast.sendFailed"));
+        setError(d.error ?? "Couldn't send the code. Try again.");
       }
     } catch {
-      toast.error(translate("register.toast.sendFailed"));
+      setError("Couldn't send the code. Check your connection.");
+    } finally {
+      setSending(false);
     }
-    setSending(false);
   }
 
-  async function verifyCode() {
-    if (verifying) return;
-    if (!code.trim()) return toast.error(translate("register.toast.enterCode"));
-    setVerifying(true);
+  async function verifyCode(full?: string) {
+    const c = (full ?? code).trim();
+    if (verifying || c.length < 6) return;
+    setVerifying(true); setError(null);
     try {
       const res = await fetch("/api/verify/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, code }),
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, code: c }),
       });
       const d = await res.json();
       if (d.success) {
-        setEmailVerified(true);
-        toast.success(translate("register.toast.emailVerified"));
+        setVerified(true);
+        void createAccount();
       } else {
-        toast.error(d.error ?? translate("register.toast.invalidCode"));
+        setError(d.error ?? "Invalid or expired code.");
+        setCode("");
       }
     } catch {
-      toast.error(translate("register.toast.verifyFailed"));
+      setError("Verification failed. Try again.");
+    } finally {
+      setVerifying(false);
     }
-    setVerifying(false);
   }
 
-  async function createAccount(e: React.FormEvent) {
-    e.preventDefault();
-    if (creating) return;
-    if (!name.trim()) return toast.error(translate("register.toast.enterName"));
-    if (!emailVerified) return toast.error(translate("register.toast.verifyEmailFirst"));
-    if (password.length < 6) return toast.error(translate("register.toast.passwordLength"));
-
+  async function createAccount() {
+    if (createdRef.current) return;
+    createdRef.current = true;
     setCreating(true);
     try {
       const res = await fetch("/api/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password }),
       });
       const d = await res.json();
       if (!d.success) {
-        toast.error(d.error ?? translate("register.toast.createFailed"));
-        setCreating(false);
+        setError(d.error ?? "Could not create your account.");
+        setVerified(false); setCreating(false); createdRef.current = false;
         return;
       }
       const { error: signInErr } = await getSupabaseBrowserClient().auth.signInWithPassword({ email, password });
-      if (signInErr) {
-        toast.success(translate("register.toast.signInAfterCreate"));
-        router.push("/login");
-        return;
-      }
-      toast.success(translate("register.toast.welcome"));
+      if (signInErr) { toast.success("Account created — please sign in."); router.push("/login"); return; }
+      toast.success("Welcome to MJ Store! 🎉");
       router.push("/account");
     } catch {
-      toast.error(translate("register.toast.createFailed"));
-      setCreating(false);
+      setError("Could not create your account.");
+      setVerified(false); setCreating(false); createdRef.current = false;
     }
   }
 
+  function changeEmail() {
+    setStep("details"); setCode(""); setError(null); setResendIn(0);
+  }
+
   return (
-    <main className="min-h-screen bg-black text-white px-5 py-14" dir={dir}>
-      <div className="mx-auto max-w-md">
-        <motion.div
-          initial={{ opacity: 0, y: 18, filter: "blur(6px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          transition={{ duration: 0.45, ease: "easeOut" }}
-          className="rounded-[2rem] border border-white/10 bg-zinc-950/70 p-6 shadow-[0_30px_80px_rgba(0,0,0,0.45)] backdrop-blur-xl sm:p-8"
-        >
-          <div className="inline-flex items-center gap-2 rounded-full border border-purple-500/20 bg-purple-500/10 px-4 py-1.5 text-xs font-bold text-purple-200">
-            <ShieldCheck className="h-3.5 w-3.5" /> {translate("register.badge")}
-          </div>
-          <h1 className="mt-5 text-3xl font-black tracking-tight">{translate("register.newTitle")}</h1>
-          <p className="mt-2 text-sm text-zinc-400 leading-6">
-            {translate("register.newSubtitle")}
-          </p>
+    <AuthShell
+      brand={
+        <AuthPreview
+          headline={<>One account for <span className="bg-gradient-to-r from-purple-300 to-fuchsia-300 bg-clip-text text-transparent">everything</span></>}
+          subline="Track purchases, get support, earn rewards, and build your profile."
+        />
+      }
+    >
+      <AnimatePresence mode="wait">
+        {step === "details" ? (
+          /* ───────────── STEP 1 · DETAILS ───────────── */
+          <motion.div
+            key="details"
+            initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }}
+            transition={{ duration: 0.3 }}
+          >
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white/40">
+              Create account
+            </span>
+            <h2 className="mt-4 text-3xl font-black tracking-tight">Create your account</h2>
+            <p className="mt-1.5 text-sm text-white/40">Join the MJ Store community in under a minute.</p>
 
-          <form onSubmit={createAccount} className="mt-7 space-y-4">
-            {/* Name */}
-            <div>
-              <label className="mb-1.5 block text-[13px] font-bold text-zinc-300">{translate("register.nameLabel2")}</label>
-              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 focus-within:border-purple-500/40">
-                <User className="h-4 w-4 text-zinc-600" />
-                <input value={name} onChange={(e) => setName(e.target.value)} placeholder={translate("register.namePlaceholder2")}
-                  className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-600" />
+            <form onSubmit={(e) => { e.preventDefault(); void sendCode(true); }} className="mt-7 space-y-4" noValidate>
+              {/* Full name */}
+              <div>
+                <label htmlFor="name" className="mb-1.5 block text-[13px] font-bold text-white/70">Full name</label>
+                <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 transition-colors focus-within:border-purple-400/50 focus-within:bg-purple-500/[0.04]">
+                  <User className="h-4 w-4 text-white/30" />
+                  <input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your name" autoComplete="name"
+                    className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-white/25" />
+                </div>
               </div>
-            </div>
 
-            {/* Email + verify */}
-            <div>
-              <label className="mb-1.5 block text-[13px] font-bold text-zinc-300">{translate("register.emailLabel2")}</label>
-              <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-3 space-y-2.5">
-                <div className="flex flex-col gap-2 sm:flex-row">
-                  <div className="flex flex-1 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 focus-within:border-purple-500/40" dir="ltr">
-                    <Mail className="h-4 w-4 text-zinc-600" />
-                    <input value={email} onChange={(e) => onEmailChange(e.target.value)} type="email" placeholder={translate("register.emailPlaceholder")} autoComplete="email"
-                      disabled={emailVerified}
-                      className="h-11 w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-600 disabled:opacity-70" />
-                    {emailVerified && <Check className="h-4 w-4 text-emerald-400" />}
-                  </div>
-                  {!emailVerified && (
-                    <button type="button" onClick={sendCode} disabled={sending}
-                      className="flex h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-4 text-sm font-bold text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-60 sm:w-auto sm:px-3 sm:text-xs">
-                      {sending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                      {codeSent ? translate("register.resendCode") : translate("register.sendCode")}
-                    </button>
-                  )}
+              {/* Email */}
+              <div>
+                <label htmlFor="r-email" className="mb-1.5 block text-[13px] font-bold text-white/70">Email</label>
+                <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 transition-colors focus-within:border-purple-400/50 focus-within:bg-purple-500/[0.04]">
+                  <Mail className="h-4 w-4 text-white/30" />
+                  <input id="r-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email"
+                    className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-white/25" />
+                </div>
+              </div>
+
+              {/* Password */}
+              <div>
+                <label htmlFor="r-pass" className="mb-1.5 block text-[13px] font-bold text-white/70">Password</label>
+                <div className="flex items-center gap-2.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 transition-colors focus-within:border-purple-400/50 focus-within:bg-purple-500/[0.04]">
+                  <Lock className="h-4 w-4 text-white/30" />
+                  <input id="r-pass" type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)}
+                    placeholder="At least 6 characters" autoComplete="new-password"
+                    className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-white/25" />
+                  <button type="button" onClick={() => setShow((s) => !s)} aria-label={show ? "Hide password" : "Show password"}
+                    className="rounded-lg p-1 text-white/30 transition-colors hover:text-white/70">
+                    {show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {/* Username auto-generated helper */}
+              <div className="flex items-start gap-2 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-purple-400/70" />
+                <p className="text-[12px] leading-relaxed text-white/40">
+                  Your username will be generated automatically and can be changed later.
+                </p>
+              </div>
+
+              {error && (
+                <div className="rounded-2xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-sm text-red-200">{error}</div>
+              )}
+
+              <motion.button
+                type="submit" disabled={sending} aria-busy={sending}
+                whileHover={sending ? undefined : { y: -2, boxShadow: "0 14px 50px rgba(168,85,247,0.45)" }}
+                whileTap={{ scale: 0.99 }}
+                className="flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-[15px] font-black text-white transition-all disabled:opacity-60"
+                style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7 55%,#d946ef)" }}
+              >
+                {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
+                {sending ? "Sending code…" : "Continue"}
+                {!sending && <ArrowRight className="h-5 w-5" />}
+              </motion.button>
+            </form>
+
+            <p className="mt-6 text-center text-sm text-white/40">
+              Already have an account?{" "}
+              <Link href="/login" className="font-bold text-purple-300 hover:text-purple-200">Sign in</Link>
+            </p>
+          </motion.div>
+        ) : (
+          /* ───────────── STEP 2 · VERIFY ───────────── */
+          <motion.div
+            key="verify"
+            initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }}
+            transition={{ duration: 0.3 }}
+          >
+            {verified ? (
+              /* success */
+              <div className="flex flex-col items-center py-6 text-center">
+                <motion.div
+                  initial={{ scale: 0, rotate: -20 }} animate={{ scale: 1, rotate: 0 }}
+                  transition={{ type: "spring", stiffness: 240, damping: 16 }}
+                  className="grid h-20 w-20 place-items-center rounded-full border border-emerald-500/30 bg-emerald-500/15 text-emerald-300 shadow-[0_0_40px_rgba(16,185,129,0.3)]"
+                >
+                  <Check className="h-10 w-10" />
+                </motion.div>
+                <h2 className="mt-5 text-2xl font-black tracking-tight">Email verified</h2>
+                <p className="mt-1.5 flex items-center gap-2 text-sm text-white/40">
+                  {creating && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {creating ? "Creating your account…" : "All set!"}
+                </p>
+              </div>
+            ) : (
+              <>
+                <button onClick={changeEmail} className="mb-5 inline-flex items-center gap-1.5 text-[13px] font-semibold text-white/40 transition-colors hover:text-white/70">
+                  <ArrowLeft className="h-3.5 w-3.5" /> Back
+                </button>
+
+                <div className="grid h-14 w-14 place-items-center rounded-2xl border border-purple-500/25 bg-purple-500/10 text-purple-300">
+                  <MailCheck className="h-7 w-7" />
+                </div>
+                <h2 className="mt-4 text-3xl font-black tracking-tight">Verification sent</h2>
+                <p className="mt-1.5 text-sm text-white/40">
+                  Enter the 6-digit code we sent to{" "}
+                  <span className="font-bold text-white/70">{email}</span>
+                </p>
+
+                <div className="mt-7">
+                  <OtpInput
+                    value={code}
+                    onChange={(v) => { setCode(v); if (error) setError(null); }}
+                    hasError={!!error}
+                    disabled={verifying || creating}
+                    onComplete={(v) => verifyCode(v)}
+                  />
                 </div>
 
-                {codeSent && !emailVerified && (
-                  <div className="flex gap-2">
-                    <input value={code} onChange={(e) => setCode(e.target.value)} placeholder={translate("register.codePlaceholder")} inputMode="numeric" dir="ltr"
-                      className="h-11 flex-1 min-w-0 rounded-xl border border-white/10 bg-white/[0.04] px-3 text-center text-sm tracking-[0.4em] text-white outline-none focus:border-purple-500/40" />
-                    <button type="button" onClick={verifyCode} disabled={verifying}
-                      className="shrink-0 h-11 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-600 px-5 text-sm font-bold text-white transition hover:opacity-90 disabled:opacity-60">
-                      {verifying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : translate("register.verifyBtn")}
-                    </button>
-                  </div>
+                {error && (
+                  <p className="mt-3 text-center text-sm text-red-300">{error}</p>
                 )}
 
-                {emailVerified && (
-                  <p className="flex items-center gap-1.5 text-xs text-emerald-400">
-                    <Check className="h-3.5 w-3.5" /> {translate("register.emailVerified")}
-                  </p>
-                )}
-              </div>
-            </div>
+                <motion.button
+                  type="button" onClick={() => verifyCode()} disabled={verifying || code.length < 6} aria-busy={verifying}
+                  whileTap={{ scale: 0.99 }}
+                  className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-[15px] font-black text-white transition-all disabled:opacity-50"
+                  style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7 55%,#d946ef)" }}
+                >
+                  {verifying ? <Loader2 className="h-5 w-5 animate-spin" /> : null}
+                  {verifying ? "Verifying…" : "Verify email"}
+                </motion.button>
 
-            {/* Password */}
-            <div>
-              <label className="mb-1.5 block text-[13px] font-bold text-zinc-300">{translate("login.passwordLabel")}</label>
-              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3 focus-within:border-purple-500/40" dir="ltr">
-                <Lock className="h-4 w-4 text-zinc-600" />
-                <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" placeholder={translate("register.passwordPlaceholder")} autoComplete="new-password"
-                  className="h-12 w-full bg-transparent text-sm text-white outline-none placeholder:text-zinc-600" />
-              </div>
-            </div>
-
-            <button type="submit" disabled={creating || !emailVerified}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-fuchsia-600 py-3.5 font-black text-white shadow-[0_0_24px_rgba(168,85,247,0.3)] transition hover:shadow-[0_0_44px_rgba(168,85,247,0.55)] disabled:cursor-not-allowed disabled:opacity-50">
-              {creating ? <Loader2 className="h-5 w-5 animate-spin" /> : <>{translate("register.createBtn2")} <ArrowRight className="h-4 w-4 rtl:rotate-180" /></>}
-            </button>
-
-            {!emailVerified && (
-              <p className="text-center text-[11px] text-zinc-600">{translate("register.verifyEmailNotice")}</p>
+                {/* Resend + change email */}
+                <div className="mt-5 flex items-center justify-between text-[13px]">
+                  <button
+                    type="button" onClick={() => sendCode(false)} disabled={resendIn > 0 || sending}
+                    className="inline-flex items-center gap-1.5 font-semibold text-purple-300 transition-colors hover:text-purple-200 disabled:text-white/25"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    {resendIn > 0 ? `Resend in ${resendIn}s` : "Resend code"}
+                  </button>
+                  <button
+                    type="button" onClick={changeEmail}
+                    className="inline-flex items-center gap-1.5 font-semibold text-white/40 transition-colors hover:text-white/70"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Change email
+                  </button>
+                </div>
+              </>
             )}
-          </form>
-
-          <div className="mt-6 text-center text-sm text-zinc-400">
-            {translate("register.haveAccount")}{" "}
-            <a href="/login" className="font-bold text-purple-300 underline underline-offset-4 hover:text-purple-200">
-              {translate("register.loginLink")}
-            </a>
-          </div>
-        </motion.div>
-      </div>
-    </main>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </AuthShell>
   );
 }

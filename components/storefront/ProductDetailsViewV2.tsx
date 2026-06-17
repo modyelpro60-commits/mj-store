@@ -6,25 +6,19 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  Check,
   ChevronLeft,
-  CornerDownLeft,
-  Crown,
   FileText,
   LoaderCircle,
-  MessageSquare,
-  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
   Star,
-  Trash2,
   TrendingUp,
-  Wrench,
 } from "lucide-react";
 import { useLanguage }    from "../../lib/i18n/LanguageProvider";
 import { useAuth }        from "../auth/AuthProvider";
 import { useCart }        from "../cart/CartProvider";
 import { useAnalytics }   from "../../lib/analytics/useAnalytics";
+import ProductReviews     from "./ProductReviews";
 
 /* ── Types ──────────────────────────────────────────────────────── */
 
@@ -43,23 +37,7 @@ type Product = {
   badge?: string | null;
 };
 
-type Reply = {
-  id: number;
-  body: string;
-  authorName: string;
-  role: string;
-  createdAt: string;
-};
-
-type Review = {
-  id: number;
-  rating: number;
-  comment: string;
-  authorName: string;
-  authorRole?: string | null;
-  createdAt: string;
-  replies: Reply[];
-};
+type ReviewSummary = { average: number; count: number };
 
 /* ── Availability ────────────────────────────────────────────── */
 
@@ -77,28 +55,6 @@ function getAvailability(isActive?: boolean) {
         pill:     "border-emerald-500/25 bg-emerald-500/10 text-emerald-400",
         buyable:  true,
       };
-}
-
-/* ── Role badge ───────────────────────────────────────────────── */
-
-const ROLE_META: Record<string, { labelKey: string; style: string; icon: React.ElementType }> = {
-  owner:     { labelKey: "admin.role.owner",     style: "border-amber-400/50  bg-amber-500/15  text-amber-200 shadow-[0_0_8px_rgba(245,158,11,0.18)]", icon: Crown       },
-  admin:     { labelKey: "admin.role.admin",     style: "border-purple-500/30 bg-purple-500/10 text-purple-300",   icon: Crown       },
-  moderator: { labelKey: "admin.role.moderator", style: "border-blue-500/30   bg-blue-500/10   text-blue-300",     icon: ShieldCheck },
-  helper:    { labelKey: "admin.role.helper",    style: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300", icon: Wrench     },
-};
-
-function RoleBadge({ role }: { role: string }) {
-  const { translate } = useLanguage();
-  const meta = ROLE_META[role];
-  if (!meta) return null;
-  const Icon = meta.icon;
-  return (
-    <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-black tracking-wide ${meta.style}`}>
-      <Icon className="h-2.5 w-2.5" />
-      {translate(meta.labelKey)}
-    </span>
-  );
 }
 
 /* ── Helpers ─────────────────────────────────────────────────── */
@@ -209,10 +165,9 @@ function renderDescription(parts: string[]): React.ReactNode[] {
 export default function ProductDetailsViewV2({ product }: { product: Product }) {
   const { translate, language }                        = useLanguage();
   const dir = language === "ar" ? "rtl" : "ltr";
-  const { accessToken, isLoading: authLoading, role } = useAuth();
+  const { accessToken, isLoading: authLoading }       = useAuth();
   const prefersReducedMotion                          = useReducedMotion();
   const { trackEvent }                                = useAnalytics();
-  const isStaff = role === "owner" || role === "admin" || role === "moderator" || role === "helper";
 
   const price         = toNum(product.price);
   const originalPrice = toNum(product.original_price);
@@ -222,23 +177,9 @@ export default function ProductDetailsViewV2({ product }: { product: Product }) 
     ? Math.round((1 - price / originalPrice) * 100) : 0;
 
   /* ── State ─────────────────────────────────────────────────── */
-  const [reviews,       setReviews]       = useState<Review[]>([]);
-  const [reviewsBusy,   setReviewsBusy]   = useState(true);
-  const [writeRating,   setWriteRating]   = useState(5);
-  const [hoverStar,     setHoverStar]     = useState(0);
-  const [writeComment,  setWriteComment]  = useState("");
-  const [posting,       setPosting]       = useState(false);
-  const [postError,     setPostError]     = useState("");
-  const [postOk,        setPostOk]        = useState(false);
+  const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
   const [showSticky,    setShowSticky]    = useState(false);
   const [addingCart,    setAddingCart]    = useState(false);
-
-  const [replyOpen,     setReplyOpen]     = useState<Record<number, boolean>>({});
-  const [replyText,     setReplyText]     = useState<Record<number, string>>({});
-  const [replyBusy,     setReplyBusy]     = useState<Record<number, boolean>>({});
-  const [replyError,    setReplyError]    = useState<Record<number, string>>({});
-  const [deletingId,    setDeletingId]    = useState<number | null>(null);
-  const [confirmId,     setConfirmId]     = useState<number | null>(null);
 
   const heroBuyRef = useRef<HTMLDivElement>(null);
 
@@ -250,26 +191,6 @@ export default function ProductDetailsViewV2({ product }: { product: Product }) 
   );
   const hasDescription = parts.length > 0;
   const loggedIn       = !authLoading && !!accessToken;
-
-  const avgRating = reviews.length
-    ? (reviews.reduce((s, r) => s + r.rating, 0) / reviews.length).toFixed(1)
-    : null;
-
-  const ratingDist = useMemo(() => {
-    return [5, 4, 3, 2, 1].map((star) => ({
-      star,
-      count: reviews.filter((r) => r.rating === star).length,
-    }));
-  }, [reviews]);
-
-  /* ── Fetch reviews ─────────────────────────────────────────── */
-  useEffect(() => {
-    fetch(`/api/product/${product.id}/reviews`)
-      .then((r) => r.json())
-      .then((d) => { if (d.success) setReviews(d.data); })
-      .catch(() => {})
-      .finally(() => setReviewsBusy(false));
-  }, [product.id]);
 
   /* ── Sticky observer ──────────────────────────────────────── */
   useEffect(() => {
@@ -312,63 +233,6 @@ export default function ProductDetailsViewV2({ product }: { product: Product }) 
   async function handleBuyNow() {
     const ok = await addToCart();
     if (ok) router.push("/cart");
-  }
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (posting || !accessToken) return;
-    setPosting(true); setPostError(""); setPostOk(false);
-    try {
-      const r = await fetch(`/api/product/${product.id}/reviews`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ rating: writeRating, comment: writeComment.trim() }),
-      });
-      const d = await r.json();
-      if (!d.success) { setPostError(d.error || translate("product.reviews.error")); return; }
-      setPostOk(true); setWriteComment("");
-      const rd = await (await fetch(`/api/product/${product.id}/reviews`)).json();
-      if (rd.success) setReviews(rd.data);
-    } catch { setPostError(translate("product.reviews.connectionError")); }
-    finally { setPosting(false); }
-  }
-
-  async function deleteReview(reviewId: number) {
-    if (!accessToken) return;
-    setDeletingId(reviewId);
-    try {
-      const r = await fetch(`/api/product/${product.id}/reviews/${reviewId}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      });
-      const d = await r.json();
-      if (d.success) { setReviews((prev) => prev.filter((rv) => rv.id !== reviewId)); setConfirmId(null); }
-    } catch {}
-    finally { setDeletingId(null); }
-  }
-
-  async function submitReply(reviewId: number) {
-    const body = (replyText[reviewId] ?? "").trim();
-    if (!body || !accessToken) return;
-    setReplyBusy((p) => ({ ...p, [reviewId]: true }));
-    setReplyError((p) => ({ ...p, [reviewId]: "" }));
-    try {
-      const r = await fetch(`/api/product/${product.id}/reviews/${reviewId}/reply`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
-        body: JSON.stringify({ body }),
-      });
-      const d = await r.json();
-      if (!d.success) { setReplyError((p) => ({ ...p, [reviewId]: d.error ?? translate("product.reviews.error") })); return; }
-      setReplyText((p) => ({ ...p, [reviewId]: "" }));
-      setReplyOpen((p) => ({ ...p, [reviewId]: false }));
-      const rd = await (await fetch(`/api/product/${product.id}/reviews`)).json();
-      if (rd.success) setReviews(rd.data);
-    } catch {
-      setReplyError((p) => ({ ...p, [reviewId]: translate("product.reviews.connectionError") }));
-    } finally {
-      setReplyBusy((p) => ({ ...p, [reviewId]: false }));
-    }
   }
 
   /* ── RENDER ──────────────────────────────────────────────────── */
@@ -516,12 +380,12 @@ export default function ProductDetailsViewV2({ product }: { product: Product }) 
 
               {/* Rating + sales row */}
               <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-                {!reviewsBusy && reviews.length > 0 && avgRating && (
+                {reviewSummary && reviewSummary.count > 0 && (
                   <div className="flex items-center gap-2">
-                    <Stars rating={Number(avgRating)} size="sm" />
-                    <span className="text-sm font-bold text-amber-400">{avgRating}</span>
+                    <Stars rating={reviewSummary.average} size="sm" />
+                    <span className="text-sm font-bold text-amber-400">{reviewSummary.average.toFixed(1)}</span>
                     <span className="text-xs text-white/25">
-                      ({reviews.length} {reviews.length === 1 ? translate("product.reviews.singular") : translate("product.reviews.plural")})
+                      ({reviewSummary.count} {reviewSummary.count === 1 ? translate("product.reviews.singular") : translate("product.reviews.plural")})
                     </span>
                   </div>
                 )}
@@ -672,262 +536,7 @@ export default function ProductDetailsViewV2({ product }: { product: Product }) 
       <Divider />
       <section className="max-w-6xl mx-auto px-4 sm:px-8 py-10 pb-28">
         <SectionLabel icon={Star}>{translate("product.section.reviews")}</SectionLabel>
-
-        {/* Rating summary */}
-        {!reviewsBusy && reviews.length > 0 && avgRating && (
-          <div className="mb-6 rounded-3xl border border-white/[0.06] bg-zinc-900/30 p-5 sm:p-6">
-            <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start">
-
-              <div className="flex flex-col items-center sm:items-start gap-1 shrink-0">
-                <p className="text-5xl font-black text-white leading-none">{avgRating}</p>
-                <Stars rating={Number(avgRating)} size="md" />
-                <p className="text-xs text-white/25 mt-1">
-                  {reviews.length} {reviews.length === 1 ? translate("product.reviews.singular") : translate("product.reviews.plural")}
-                </p>
-              </div>
-
-              <div className="flex-1 w-full space-y-2">
-                {ratingDist.map(({ star, count }) => {
-                  const pct = reviews.length > 0 ? Math.round((count / reviews.length) * 100) : 0;
-                  return (
-                    <div key={star} className="flex items-center gap-3">
-                      <span className="text-xs font-bold text-white/30 w-3 shrink-0">{star}</span>
-                      <Star className="h-3 w-3 fill-amber-400/50 text-amber-400/50 shrink-0" />
-                      <div className="flex-1 h-1.5 rounded-full bg-white/[0.05] overflow-hidden">
-                        <motion.div
-                          className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300"
-                          initial={{ width: 0 }}
-                          animate={{ width: `${pct}%` }}
-                          transition={{ delay: 0.3 + star * 0.05, duration: 0.6, ease: "easeOut" }}
-                        />
-                      </div>
-                      <span className="text-[10px] font-bold text-white/25 w-6 shrink-0 text-right">{count}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Review list */}
-        <div className="space-y-3 mb-6">
-          {reviewsBusy ? (
-            <div className="flex items-center gap-2 text-white/20 py-8">
-              <LoaderCircle className="h-4 w-4 animate-spin" />
-              <span className="text-sm">{translate("product.reviews.loading")}</span>
-            </div>
-          ) : reviews.length === 0 ? (
-            <div className="rounded-3xl border border-white/[0.05] bg-white/[0.015] py-14 text-center">
-              <div className="h-14 w-14 rounded-2xl border border-white/[0.04] bg-white/[0.02] grid place-items-center mx-auto mb-3">
-                <Star className="h-6 w-6 text-white/[0.08]" />
-              </div>
-              <p className="text-white/25 text-sm">{translate("product.reviews.empty")}</p>
-            </div>
-          ) : (
-            reviews.map((rv) => (
-              <div key={rv.id} className="space-y-1.5">
-
-                {/* Review card */}
-                <article className="rounded-2xl border border-white/[0.05] bg-white/[0.025] p-4 sm:p-5">
-                  <div className="flex items-start justify-between gap-3 mb-3">
-                    <div className="flex items-center gap-3">
-                      <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-purple-600/40 to-fuchsia-600/25 border border-purple-500/20 grid place-items-center text-xs font-black text-purple-200 shrink-0">
-                        {rv.authorName ? rv.authorName.charAt(0).toUpperCase() : "?"}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <p className="text-xs font-bold text-white/65 leading-none">{rv.authorName}</p>
-                          {rv.authorRole && <RoleBadge role={rv.authorRole} />}
-                        </div>
-                        <Stars rating={rv.rating} size="sm" />
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-                      <time className="text-[10px] text-white/18">
-                        {new Date(rv.createdAt).toLocaleDateString("ar-EG", {
-                          year: "numeric", month: "short", day: "numeric",
-                        })}
-                      </time>
-
-                      {isStaff && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setReplyOpen((p) => ({ ...p, [rv.id]: !p[rv.id] }))}
-                            className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition-all ${
-                              replyOpen[rv.id]
-                                ? "border-purple-500/40 bg-purple-500/15 text-purple-300"
-                                : "border-white/[0.06] bg-white/[0.03] text-white/30 hover:border-purple-500/30 hover:text-purple-300"
-                            }`}
-                          >
-                            <MessageSquare className="h-2.5 w-2.5" />
-                            {translate("product.reviews.reply")}
-                          </button>
-                          {confirmId === rv.id ? (
-                            <div className="flex items-center gap-1">
-                              <button type="button" onClick={() => setConfirmId(null)}
-                                className="rounded-lg border border-white/[0.06] bg-white/[0.03] px-2 py-1 text-[10px] text-white/30 hover:text-white/60 transition-all">
-                                {translate("product.reviews.no")}
-                              </button>
-                              <button type="button" disabled={deletingId === rv.id} onClick={() => deleteReview(rv.id)}
-                                className="flex items-center gap-1 rounded-lg border border-red-500/40 bg-red-500/15 px-2 py-1 text-[10px] font-bold text-red-400 hover:bg-red-500/25 disabled:opacity-50 transition-all">
-                                {deletingId === rv.id ? <LoaderCircle className="h-2.5 w-2.5 animate-spin" /> : <Trash2 className="h-2.5 w-2.5" />}
-                                {translate("product.reviews.confirm")}
-                              </button>
-                            </div>
-                          ) : (
-                            <button type="button" onClick={() => setConfirmId(rv.id)}
-                              className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.03] px-2 py-1 text-[10px] font-bold text-white/25 hover:border-red-500/30 hover:text-red-400 transition-all">
-                              <Trash2 className="h-2.5 w-2.5" />
-                            </button>
-                          )}
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <p className="text-sm text-white/55 leading-relaxed">{rv.comment}</p>
-                </article>
-
-                {/* Replies */}
-                {rv.replies.length > 0 && (
-                  <div className="ms-5 space-y-1.5">
-                    {rv.replies.map((rep) => (
-                      <div key={rep.id}
-                        className="flex gap-2.5 rounded-xl border border-purple-500/[0.12] bg-purple-500/[0.04] px-4 py-3"
-                      >
-                        <CornerDownLeft className="h-3 w-3 text-purple-400/40 mt-0.5 shrink-0 rotate-180 scale-x-[-1]" />
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-                            <span className="text-xs font-bold text-purple-200/80">{rep.authorName}</span>
-                            <RoleBadge role={rep.role} />
-                            <time className="text-[10px] text-white/15 ms-auto">
-                              {new Date(rep.createdAt).toLocaleDateString("ar-EG", {
-                                year: "numeric", month: "short", day: "numeric",
-                              })}
-                            </time>
-                          </div>
-                          <p className="text-xs text-white/45 leading-relaxed">{rep.body}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Reply form (staff only) */}
-                <AnimatePresence>
-                  {replyOpen[rv.id] && (
-                    <motion.div
-                      initial={{ opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={{ opacity: 0, height: 0 }}
-                      transition={{ duration: 0.2 }}
-                      className="ms-5 overflow-hidden"
-                    >
-                      <div className="rounded-xl border border-purple-500/20 bg-purple-500/[0.05] p-3 space-y-2.5">
-                        <div className="flex items-center gap-2">
-                          <RoleBadge role={role ?? "helper"} />
-                          <span className="text-[10px] text-white/30">
-                            {translate("product.reviews.replyAs")} {ROLE_META[role ?? ""] ? translate(ROLE_META[role ?? ""].labelKey) : translate("product.reviews.supportTeam")}
-                          </span>
-                        </div>
-                        <textarea
-                          value={replyText[rv.id] ?? ""}
-                          onChange={(e) => setReplyText((p) => ({ ...p, [rv.id]: e.target.value }))}
-                          placeholder={translate("product.reviews.replyPlaceholder")}
-                          rows={2}
-                          className="w-full rounded-lg border border-white/[0.07] bg-white/[0.04] px-3 py-2 text-xs text-white/70 placeholder:text-white/15 outline-none focus:border-purple-500/40 resize-none transition-all"
-                        />
-                        {replyError[rv.id] && (
-                          <p className="text-red-400/70 text-[10px]">{replyError[rv.id]}</p>
-                        )}
-                        <div className="flex items-center gap-2 justify-end">
-                          <button type="button" onClick={() => setReplyOpen((p) => ({ ...p, [rv.id]: false }))}
-                            className="px-3 py-1.5 text-[10px] font-bold text-white/30 hover:text-white/60 transition-colors">
-                            {translate("product.reviews.cancel")}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={replyBusy[rv.id] || !(replyText[rv.id] ?? "").trim()}
-                            onClick={() => submitReply(rv.id)}
-                            className="flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[10px] font-black text-white disabled:opacity-40 transition-all"
-                            style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7)" }}
-                          >
-                            {replyBusy[rv.id] ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <MessageSquare className="h-3 w-3" />}
-                            {replyBusy[rv.id] ? translate("product.reviews.sending") : translate("product.reviews.send")}
-                          </button>
-                        </div>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-
-              </div>
-            ))
-          )}
-        </div>
-
-        {/* Write review / login prompt */}
-        {loggedIn ? (
-          <form onSubmit={handleSubmit}
-            className="rounded-3xl border border-white/[0.06] bg-zinc-900/30 p-5 sm:p-6 space-y-4"
-          >
-            <p className="text-xs font-black uppercase tracking-widest text-zinc-600">{translate("product.reviews.writeTitle")}</p>
-
-            <div className="flex gap-1.5">
-              {[1, 2, 3, 4, 5].map((s) => (
-                <button key={s} type="button" aria-label={translate("product.reviews.ratingAria").replace("{n}", String(s))}
-                  onClick={() => setWriteRating(s)}
-                  onMouseEnter={() => setHoverStar(s)}
-                  onMouseLeave={() => setHoverStar(0)}
-                  className="p-0.5 hover:scale-110 transition-transform"
-                >
-                  <Star className={`h-6 w-6 transition-colors ${
-                    s <= (hoverStar || writeRating)
-                      ? "fill-amber-400 text-amber-400"
-                      : "fill-white/[0.06] text-white/[0.06]"
-                  }`} />
-                </button>
-              ))}
-            </div>
-
-            <textarea
-              value={writeComment}
-              onChange={(e) => setWriteComment(e.target.value)}
-              placeholder={translate("product.reviews.placeholder")}
-              required
-              className="w-full rounded-xl border border-white/[0.06] bg-white/[0.03] px-4 py-3 text-sm text-white/65 placeholder:text-white/15 outline-none focus:border-purple-500/35 focus:bg-purple-500/[0.03] min-h-[80px] resize-none transition-all"
-            />
-
-            {postError && <p className="text-red-400/75 text-xs">{postError}</p>}
-            {postOk    && (
-              <p className="text-emerald-400/75 text-xs flex items-center gap-1.5">
-                <Check className="h-3 w-3" /> {translate("product.reviews.submitted")}
-              </p>
-            )}
-
-            <button type="submit" disabled={posting || !writeComment.trim()}
-              className="rounded-xl px-6 py-2.5 text-sm font-black text-white disabled:opacity-35 transition-all flex items-center gap-2"
-              style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7)" }}
-            >
-              {posting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : null}
-              {posting ? translate("product.reviews.submitting") : translate("product.reviews.submit")}
-            </button>
-          </form>
-        ) : (
-          <div className="rounded-3xl border border-white/[0.05] bg-white/[0.015] p-6 text-center">
-            <Star className="h-8 w-8 text-white/[0.08] mx-auto mb-3" />
-            <p className="text-white/25 text-sm mb-4">{translate("product.reviews.loginRequired")}</p>
-            <Link href="/login">
-              <button type="button"
-                className="rounded-xl px-6 py-2.5 text-sm font-black text-white transition-all"
-                style={{ background: "linear-gradient(135deg,#7c3aed,#a855f7)" }}
-              >
-                {translate("nav.login")}
-              </button>
-            </Link>
-          </div>
-        )}
+        <ProductReviews productId={product.id} onSummary={setReviewSummary} />
       </section>
 
       {/* ════════════════════════════════════════════════════════
