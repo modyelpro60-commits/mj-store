@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireActiveUser } from "../../../lib/auth/requireAuthContext";
-
-const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
+import { requireActiveUser, isStaff as isStaffRole } from "../../../lib/auth/requireAuthContext";
 
 function svc() {
   return createClient(
@@ -25,7 +23,7 @@ export async function GET(
   }
 
   const db = svc();
-  const isStaff = STAFF_ROLES.includes(ctx.role);
+  const isStaff = isStaffRole(ctx);
 
   const { data: ticket, error } = await db
     .from("support_tickets")
@@ -98,7 +96,7 @@ export async function PATCH(
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
 
-  const isStaff = STAFF_ROLES.includes(ctx.role);
+  const isStaff = isStaffRole(ctx);
   if (!isStaff)
     return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
 

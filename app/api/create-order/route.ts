@@ -216,7 +216,7 @@ export async function POST(req: Request) {
     type:    "new_order",
     title:   "طلب جديد 🛒",
     message: `${customerName} طلب "${productName}" — بانتظار مراجعة الدفع.`,
-    link:    roomId ? `/chat?room=${roomId}` : "/admin/orders",
+    link:    roomId ? `/admin/chat?room=${roomId}` : "/admin/orders",
   });
 
   /* ── Analytics ─────────────────────────────────────────────────── */

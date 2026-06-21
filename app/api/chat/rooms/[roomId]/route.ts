@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireActiveUser } from "../../../../lib/auth/requireAuthContext";
+import { requireActiveUser, isStaff as isStaffRole } from "../../../../lib/auth/requireAuthContext";
 import { logActivity } from "../../../../lib/logs/logActivity";
-
-const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
 
 function serviceClient() {
   return createClient(
@@ -32,7 +30,7 @@ export async function PATCH(
   }
 
   const supabase = serviceClient();
-  const isStaff  = STAFF_ROLES.includes(ctx.role);
+  const isStaff  = isStaffRole(ctx);
 
   const raw = (await req.json().catch(() => ({}))) as { action?: string };
   const action = raw.action;

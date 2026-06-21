@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireActiveUser } from "../../../lib/auth/requireAuthContext";
+import { requireActiveUser, isStaff as isStaffRole } from "../../../lib/auth/requireAuthContext";
 import { computeCustomerLevel } from "../../../../lib/loyalty/levels";
 import { loadLoyaltyThresholds } from "../../../lib/loyalty/thresholds";
 
-const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
 const AUTO_CLOSE_MS = 3 * 60 * 60 * 1000; // 3h unpaid → auto-close
 
 function serviceClient() {
@@ -28,13 +27,25 @@ export async function GET(req: Request) {
   }
 
   const supabase = serviceClient();
-  const isStaff = STAFF_ROLES.includes(ctx.role);
+  const isStaff = isStaffRole(ctx);
+
+  // Scope: 'support' (order_ref IS NULL) | 'order' (order_ref set, optional
+  // orderRef) | 'all' (default). order_ref is the always-present discriminator
+  // (mirrors room_type), so this is migration-safe.
+  const url = new URL(req.url);
+  const scope = url.searchParams.get("scope");
+  const scopedOrderRef = url.searchParams.get("orderRef");
 
   // Fetch rooms (resilient to pending migrations)
   let rooms: any[] | null = null;
   const q = (cols: string) => {
     let b = supabase.from("chat_rooms").select(cols).order("last_message_at", { ascending: false });
     if (!isStaff) b = b.eq("user_id", ctx.userId);
+    if (scope === "support") b = b.is("order_ref", null);
+    else if (scope === "order") {
+      b = b.not("order_ref", "is", null);
+      if (scopedOrderRef) b = b.eq("order_ref", scopedOrderRef);
+    }
     return b;
   };
   const full = await q(ROOM_COLS);

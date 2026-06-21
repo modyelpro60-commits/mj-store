@@ -89,7 +89,7 @@ export async function POST(
       type:    "payment_confirmed",
       title:   "تم تأكيد الدفع ✅",
       message: `تم تأكيد دفعك لطلب "${orderRow?.product_name ?? "طلبك"}". طلبك الآن قيد التنفيذ.`,
-      link:    `/chat?room=${roomId}`,
+      link:    `/account/orders/${room.order_ref}`,
     });
   }
 

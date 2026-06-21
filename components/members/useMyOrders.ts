@@ -8,6 +8,7 @@ export type RecentOrder = {
   status: string;
   price: number | string;
   createdAt: string | null;
+  orderRef?: string | null;
 };
 
 export type MyOrdersData = {

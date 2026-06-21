@@ -84,6 +84,10 @@ export async function POST(req: Request) {
     if (currentSlug === "owner" && !isOwner) {
       return NextResponse.json({ success: false, error: "Only an Owner can change another Owner's role." }, { status: 403 });
     }
+    // 1b. The Owner can NEVER be demoted — by anyone, including the Owner.
+    if (currentSlug === "owner" && nextSlug !== "owner") {
+      return NextResponse.json({ success: false, error: "The Owner account cannot be demoted." }, { status: 403 });
+    }
 
     // 2/3. Self-demotion guards.
     if (targetUserId === admin.userId && admin.role === "owner" && nextSlug !== "owner") {

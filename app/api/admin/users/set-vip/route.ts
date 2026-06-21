@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireAdmin } from "../../../../lib/auth/requireAdmin";
+import { requirePermission } from "../../../../lib/auth/requireAuthContext";
+import { loadTargetRank, guardTargetModification } from "../../../../lib/auth/userTargetGuard";
 import { logActivity } from "../../../../lib/logs/logActivity";
 import { isValidVipTier } from "../../../../../lib/loyalty/vip";
 
@@ -8,9 +9,9 @@ import { isValidVipTier } from "../../../../../lib/loyalty/vip";
 // Owner/Admin assigns or clears a customer's VIP tier.
 // Body: { userId, vip_tier: "vip" | "trusted" | "verified" | null }
 export async function POST(req: Request) {
-  let admin: Awaited<ReturnType<typeof requireAdmin>>;
+  let admin: Awaited<ReturnType<typeof requirePermission>>;
   try {
-    admin = await requireAdmin(req);
+    admin = await requirePermission(req, "edit_users");
   } catch (err) {
     if (err instanceof Response) return err;
     return NextResponse.json({ success: false, error: "Forbidden" }, { status: 403 });
@@ -38,6 +39,16 @@ export async function POST(req: Request) {
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     );
+
+    // ── Owner protection + hierarchy ──────────────────────────────────────────
+    const target = await loadTargetRank(supabase, userId);
+    if (!target) {
+      return NextResponse.json({ success: false, error: "User not found" }, { status: 404 });
+    }
+    const guardErr = guardTargetModification(admin, target);
+    if (guardErr) {
+      return NextResponse.json({ success: false, error: guardErr }, { status: 403 });
+    }
 
     const { error } = await supabase
       .from("profiles")

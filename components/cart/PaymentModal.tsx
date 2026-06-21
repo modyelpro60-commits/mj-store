@@ -102,6 +102,7 @@ export default function PaymentModal({
   const [uploading, setUploading] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [placedRoomId, setPlacedRoomId] = useState<string | null>(null);
+  const [placedOrderRef, setPlacedOrderRef] = useState<string | null>(null);
 
   /* ── Derived ── */
   // USDT pricing is owned by the canonical payment method (Phase 2). Fall back
@@ -210,6 +211,7 @@ export default function PaymentModal({
     setCopied(false);
     setQrImgError(false);
     setPlacedRoomId(null);
+    setPlacedOrderRef(null);
     setProofFile(null);
     setProofPreview(null);
     setIsDragging(false);
@@ -257,7 +259,8 @@ export default function PaymentModal({
   }
 
   function goToChat() {
-    const target = placedRoomId ? `/chat?room=${placedRoomId}` : "/chat";
+    // Order chat now lives in Order Details, not the support widget/page.
+    const target = placedOrderRef ? `/account/orders/${encodeURIComponent(placedOrderRef)}` : "/account";
     reset();
     onClose();
     router.push(target);
@@ -312,8 +315,8 @@ export default function PaymentModal({
       };
       if (isUsdt(selected)) {
         body.usdt_amount = usdtAmount;
-        body.usdt_rate = usdtRate;
-        body.usdt_fee_pct = usdtFeePct;
+        body.usdt_rate = effUsdtRate;
+        body.usdt_fee_pct = effUsdtFeePct;
       }
       const res = await fetch("/api/checkout", {
         method: "POST",
@@ -324,6 +327,7 @@ export default function PaymentModal({
       if (d.success) {
         onPaid?.();
         setPlacedRoomId(d.roomId ?? null);
+        setPlacedOrderRef(d.orderRef ?? null);
         setPlacing(false);
         setStep("success");
       } else {
@@ -571,17 +575,15 @@ export default function PaymentModal({
                       </div>
                     ) : payAccount?.account_value ? (
                       <>
-                        <div className="flex flex-col items-center gap-2 rounded-2xl border bg-white/[0.02] p-4" style={{ borderColor: `${selected.theme_color}33` }}>
-                          <div className="rounded-2xl bg-white p-3" style={{ boxShadow: `0 0 30px ${selected.theme_color}33` }}>
-                            {payAccount.qr_image_url && !qrImgError ? (
-                              // eslint-disable-next-line @next/next/no-img-element
+                        {payAccount.qr_image_url && !qrImgError && (
+                          <div className="flex flex-col items-center gap-2 rounded-2xl border bg-white/[0.02] p-4" style={{ borderColor: `${selected.theme_color}33` }}>
+                            <div className="rounded-2xl bg-white p-3" style={{ boxShadow: `0 0 30px ${selected.theme_color}33` }}>
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img src={payAccount.qr_image_url} alt="Payment QR" width={200} height={200} className="h-48 w-48 object-contain" onError={() => setQrImgError(true)} />
-                            ) : (
-                              <QrCanvas value={payAccount.account_value} size={200} className="rounded-md" />
-                            )}
+                            </div>
+                            <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">{translate("payment.usdt.scanToPay")}</p>
                           </div>
-                          <p className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">{translate("payment.usdt.scanToPay")}</p>
-                        </div>
+                        )}
 
                         {isUsdt(selected) && usdtAmount > 0 && (
                           <div className="rounded-xl border border-yellow-500/25 bg-yellow-500/10 px-4 py-3 text-center">

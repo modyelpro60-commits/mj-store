@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireActiveUser } from "../../../../../lib/auth/requireAuthContext";
+import { requireActiveUser, isStaff as isStaffRole, isAdminLevel as isAdminLevelFn } from "../../../../../lib/auth/requireAuthContext";
 import { createNotification } from "../../../../../../lib/notifications/createNotification";
 import { notifyAllStaff } from "../../../../../../lib/notifications/notifyStaff";
-
-const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
 
 function serviceClient() {
   return createClient(
@@ -32,9 +30,9 @@ export async function GET(
   }
 
   const supabase = serviceClient();
-  const isStaff  = STAFF_ROLES.includes(ctx.role);
+  const isStaff  = isStaffRole(ctx);
 
-  const isAdmin = ctx.role === "admin" || ctx.role === "owner";
+  const isAdmin = isAdminLevelFn(ctx);
 
   // Try to read the room with the new columns; fall back to base columns if the
   // close/status migration hasn't been applied yet (keeps core chat working).
@@ -216,7 +214,7 @@ export async function POST(
   }
 
   const supabase = serviceClient();
-  const isStaff  = STAFF_ROLES.includes(ctx.role);
+  const isStaff  = isStaffRole(ctx);
 
   // Terminal order statuses — customers cannot send to a completed/cancelled order
   const TERMINAL_ORDER_STATUSES = ["Completed", "Cancelled", "Rejected"];
@@ -369,20 +367,22 @@ export async function POST(
 
   // — Notifications (additive, never throws) ——————————————————————
   if (isStaff) {
-    // Staff → customer notification
+    // Staff → customer notification. Order rooms deep-link to Order Details;
+    // support rooms to the support chat.
     const { data: roomRow } = await supabase
       .from("chat_rooms")
-      .select("user_id")
+      .select("user_id, order_ref")
       .eq("id", roomId)
       .maybeSingle();
 
     if (roomRow?.user_id) {
+      const isOrderRoom = !!roomRow.order_ref;
       void createNotification({
         userId:  roomRow.user_id as string,
         type:    "new_message",
-        title:   "New Support Message 💬",
-        message: "Support team sent you a new message.",
-        link:    `/chat?room=${roomId}`,
+        title:   isOrderRoom ? "Order Update 💬" : "New Support Message 💬",
+        message: isOrderRoom ? "Support replied about your order." : "Support team sent you a new message.",
+        link:    isOrderRoom ? `/account/orders/${roomRow.order_ref}` : `/chat`,
       });
     }
   } else {

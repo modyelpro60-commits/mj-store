@@ -31,6 +31,33 @@ export function canManagePosition(
   return ctx.position > targetPosition;
 }
 
+/* ── Dynamic hierarchy positions (built-in baselines; custom roles use DB) ── */
+const ROLE_BASE_POSITION: Record<string, number> = {
+  owner: 100, admin: 80, moderator: 60, helper: 40, user: 10,
+};
+export const STAFF_MIN_POSITION = ROLE_BASE_POSITION.helper; // 40 — lowest staff tier
+export const ADMIN_MIN_POSITION = ROLE_BASE_POSITION.admin;  // 80
+
+/** Lowest position among a set of allowed role slugs (for dynamic requireRole). */
+function minAllowedPosition(roles: string[]): number {
+  let min = Number.POSITIVE_INFINITY;
+  for (const r of roles) {
+    const p = ROLE_BASE_POSITION[r] ?? 50;
+    if (p < min) min = p;
+  }
+  return min;
+}
+
+/** Staff = Owner, or any role positioned at/above the helper baseline (dynamic). */
+export function isStaff(ctx: { role: string; position: number }): boolean {
+  return ctx.role === "owner" || ctx.position >= STAFF_MIN_POSITION;
+}
+
+/** Admin-level = Owner, or any role positioned at/above the admin baseline. */
+export function isAdminLevel(ctx: { role: string; position: number }): boolean {
+  return ctx.role === "owner" || ctx.position >= ADMIN_MIN_POSITION;
+}
+
 const ROLE_OPTIONS: UserRole[] = ["user", "helper", "moderator", "admin", "owner"];
 const STATUS_OPTIONS: UserStatus[] = ["Active", "Suspended", "Banned"];
 
@@ -194,8 +221,13 @@ export async function requireActiveUser(req: Request, allowedRoles?: UserRole[])
   if (ctx.status === "Banned") throw forbiddenResponse("Account Banned");
 
   if (allowedRoles) {
-    // Owner can access anything that any role can access
-    const effective = ctx.role === "owner" ? true : allowedRoles.includes(ctx.role);
+    // Dynamic: Owner always; exact legacy slug match; OR any (custom) role whose
+    // hierarchy position is at/above the lowest allowed role. Never removes
+    // existing access — only extends it to custom roles by rank.
+    const effective =
+      ctx.role === "owner" ||
+      allowedRoles.includes(ctx.role) ||
+      ctx.position >= minAllowedPosition(allowedRoles);
     if (!effective) throw forbiddenResponse("Forbidden");
   }
 

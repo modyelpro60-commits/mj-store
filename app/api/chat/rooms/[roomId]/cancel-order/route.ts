@@ -95,7 +95,7 @@ export async function POST(
       type:    "order_rejected",
       title:   "تم إلغاء الطلب 🚫",
       message: `تم إلغاء طلب "${productName}" بواسطة الإدارة.`,
-      link:    `/chat?room=${roomId}`,
+      link:    `/account/orders/${room.order_ref}`,
     });
   }
 

@@ -114,7 +114,7 @@ function SuccessScreen({ orderId, roomId }: { orderId: number | null; roomId: st
 
   useEffect(() => {
     const t = setTimeout(() => {
-      router.push(roomId ? `/chat?room=${roomId}` : "/chat");
+      router.push("/account");
     }, 3000);
     return () => clearTimeout(t);
   }, [roomId, router]);
@@ -170,7 +170,7 @@ function SuccessScreen({ orderId, roomId }: { orderId: number | null; roomId: st
 
           <div className="mt-7 flex flex-col gap-3">
             <motion.button
-              onClick={() => router.push(roomId ? `/chat?room=${roomId}` : "/chat")}
+              onClick={() => router.push("/account")}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-purple-600 to-fuchsia-600 px-7 py-3.5 text-base font-black text-white shadow-[0_0_30px_rgba(168,85,247,0.35)]"

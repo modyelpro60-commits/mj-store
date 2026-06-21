@@ -131,7 +131,7 @@ const ORDER_STATUS_KEYS: Record<string, string> = {
 function OrderCard({
   order, index,
 }: {
-  order: { productName: string; status: string; price: number | string; createdAt: string | null };
+  order: { productName: string; status: string; price: number | string; createdAt: string | null; orderRef?: string | null };
   index: number;
 }) {
   const { translate } = useLanguage();
@@ -141,7 +141,7 @@ function OrderCard({
     ? translate(ORDER_STATUS_KEYS[order.status])
     : order.status;
 
-  return (
+  const inner = (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
@@ -185,6 +185,13 @@ function OrderCard({
       </div>
     </motion.div>
   );
+
+  // The order's chat lives in Order Details — link the card there.
+  return order.orderRef ? (
+    <Link href={`/account/orders/${encodeURIComponent(order.orderRef)}`} className="block">
+      {inner}
+    </Link>
+  ) : inner;
 }
 
 /* ─────────────────────── Activity timeline ─────────────── */

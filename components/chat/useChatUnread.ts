@@ -9,7 +9,8 @@ import { useEffect, useState } from "react";
 export function useChatUnread(
   accessToken: string | null,
   enabled: boolean,
-  intervalMs = 5000
+  intervalMs = 5000,
+  scope?: "support" | "order"
 ): number {
   const [count, setCount] = useState(0);
 
@@ -25,7 +26,7 @@ export function useChatUnread(
       // Skip while the tab is hidden — saves background CPU/network
       if (typeof document !== "undefined" && document.hidden) return;
       try {
-        const res = await fetch("/api/chat/unread", {
+        const res = await fetch(`/api/chat/unread${scope ? `?scope=${scope}` : ""}`, {
           headers: { Authorization: `Bearer ${accessToken}` },
         });
         const d = await res.json();
@@ -41,7 +42,7 @@ export function useChatUnread(
       alive = false;
       clearInterval(id);
     };
-  }, [accessToken, enabled, intervalMs]);
+  }, [accessToken, enabled, intervalMs, scope]);
 
   return count;
 }

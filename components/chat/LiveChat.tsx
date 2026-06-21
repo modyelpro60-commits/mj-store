@@ -17,7 +17,8 @@ export default function LiveChat() {
 
   const [open, setOpen] = useState(false);
   const [initialRoomId, setInitialRoomId] = useState<string | null>(null);
-  const unread = useChatUnread(accessToken, loggedIn);
+  // Floating widget is customer SUPPORT only — never order chats.
+  const unread = useChatUnread(accessToken, loggedIn, 5000, "support");
 
   // After a manual payment we open the chat on that specific order thread.
   // Event → handles client-side navigation (LiveChat stays mounted).
@@ -63,7 +64,7 @@ export default function LiveChat() {
               height: "min(560px, calc(100vh - 110px))",
             }}
           >
-            <ChatWorkspace variant="floating" onRequestClose={() => setOpen(false)} initialRoomId={initialRoomId} />
+            <ChatWorkspace variant="floating" scope="support" onRequestClose={() => setOpen(false)} initialRoomId={initialRoomId} />
           </motion.div>
         )}
       </AnimatePresence>

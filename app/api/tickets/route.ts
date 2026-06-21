@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireActiveUser } from "../../lib/auth/requireAuthContext";
+import { requireActiveUser, isStaff as isStaffRole } from "../../lib/auth/requireAuthContext";
 import { notifyAllStaff } from "../../../lib/notifications/notifyStaff";
-
-const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
 
 function svc() {
   return createClient(
@@ -22,7 +20,7 @@ export async function GET(req: Request) {
   }
 
   const db = svc();
-  const isStaff = STAFF_ROLES.includes(ctx.role);
+  const isStaff = isStaffRole(ctx);
   const url = new URL(req.url);
   const statusFilter = url.searchParams.get("status") ?? "";
   const categoryFilter = url.searchParams.get("category") ?? "";

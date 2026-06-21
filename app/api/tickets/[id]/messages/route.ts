@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireActiveUser } from "../../../../lib/auth/requireAuthContext";
+import { requireActiveUser, isStaff as isStaffRole } from "../../../../lib/auth/requireAuthContext";
 import { createNotification } from "../../../../../lib/notifications/createNotification";
-
-const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
 
 function svc() {
   return createClient(
@@ -25,7 +23,7 @@ export async function POST(
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
   }
 
-  const isStaff = STAFF_ROLES.includes(ctx.role);
+  const isStaff = isStaffRole(ctx);
 
   let body: { body?: string; is_internal?: boolean };
   try { body = await req.json(); }

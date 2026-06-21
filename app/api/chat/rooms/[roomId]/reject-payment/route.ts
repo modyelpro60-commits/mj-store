@@ -102,7 +102,7 @@ export async function POST(
       type:    "payment_rejected",
       title:   "تم رفض إثبات الدفع ❌",
       message: `السبب: ${reason}. يرجى رفع لقطة شاشة جديدة.`,
-      link:    `/chat?room=${roomId}`,
+      link:    `/account/orders/${room.order_ref}`,
     });
   }
 

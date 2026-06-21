@@ -95,6 +95,7 @@ export async function GET(req: Request) {
         status: (row.status as OrderStatus | undefined) ?? "Pending",
         price: row.price as unknown,
         createdAt: findCreatedLikeDate(row),
+        orderRef: (row.order_ref as string | null) ?? null,
       };
     });
 

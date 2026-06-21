@@ -44,12 +44,25 @@ export default function LoginPage() {
     if (loading) return;
     setLoading(true); setError(null);
     try {
-      const supabase = getSupabaseBrowserClient();
-      const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-      if (signInError) throw signInError;
+      // Rate-limited server-side sign-in (brute-force / credential-stuffing).
+      const loginRes = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const loginJson = (await loginRes.json()) as { success: boolean; error?: string; access_token?: string; refresh_token?: string };
+      if (!loginRes.ok || !loginJson.success || !loginJson.access_token || !loginJson.refresh_token) {
+        throw new Error(loginJson.error || "Invalid email or password.");
+      }
 
-      const token = data.session?.access_token;
-      if (!token) throw new Error("No session token returned");
+      const supabase = getSupabaseBrowserClient();
+      const { error: sessionError } = await supabase.auth.setSession({
+        access_token: loginJson.access_token,
+        refresh_token: loginJson.refresh_token,
+      });
+      if (sessionError) throw sessionError;
+
+      const token = loginJson.access_token;
 
       const meRes = await fetch("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } });
       if (meRes.status === 403) {
@@ -83,12 +96,15 @@ export default function LoginPage() {
     if (!email.trim()) { setError("Enter your email first, then tap Forgot password."); return; }
     setResetting(true); setError(null);
     try {
-      const supabase = getSupabaseBrowserClient();
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/login`,
+      // Rate-limited server-side reset (no account enumeration).
+      const res = await fetch("/api/auth/reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, redirectTo: `${window.location.origin}/login` }),
       });
-      if (resetErr) throw resetErr;
-      toast.success("Password reset link sent — check your inbox.");
+      const j = (await res.json()) as { success: boolean; error?: string };
+      if (!res.ok || !j.success) throw new Error(j.error || "Could not send reset link.");
+      toast.success("If that email exists, a reset link is on its way.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not send reset link.");
     } finally {

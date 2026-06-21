@@ -157,6 +157,13 @@ export async function POST(req: Request) {
   /* ── 4. Build order rows ── */
   const orderRef = String(Date.now()).slice(-6);
 
+  // USDT pricing is owned by the canonical method (Phase 2). Prefer the method
+  // row's value; fall back to the client-sent value until the method is backfilled.
+  const methodUsdtRate =
+    pmRow.usdt_rate_egp != null && pmRow.usdt_rate_egp !== "" ? Number(pmRow.usdt_rate_egp) : null;
+  const methodUsdtFee =
+    pmRow.usdt_fee_pct != null && pmRow.usdt_fee_pct !== "" ? Number(pmRow.usdt_fee_pct) : null;
+
   const rows = cart
     .map((c) => {
       const p = pMap.get(c.product_id);
@@ -174,8 +181,8 @@ export async function POST(req: Request) {
         order_ref:                orderRef,
         payment_proof_url:        paymentProofUrl,
         usdt_amount:              raw.usdt_amount  ?? null,
-        usdt_rate:                raw.usdt_rate    ?? null,
-        usdt_fee_pct:             raw.usdt_fee_pct ?? null,
+        usdt_rate:                methodUsdtRate ?? raw.usdt_rate    ?? null,
+        usdt_fee_pct:             methodUsdtFee  ?? raw.usdt_fee_pct ?? null,
         payment_account_id:       resolvedAccountId,
         payment_account_snapshot: accountSnapshot,
         payment_method_id:        methodSnapshot.id,
@@ -297,7 +304,7 @@ export async function POST(req: Request) {
     type:    "new_order",
     title:   "طلب جديد 🛒",
     message: `${customerName} طلب "${firstProductName}" — الإجمالي ${total.toLocaleString()} EGP.`,
-    link:    roomId ? `/chat?room=${roomId}` : "/admin/orders",
+    link:    roomId ? `/admin/chat?room=${roomId}` : "/admin/orders",
     excludeUserId: ctx.userId,
   });
 

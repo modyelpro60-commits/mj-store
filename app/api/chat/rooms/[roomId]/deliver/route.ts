@@ -133,7 +133,7 @@ export async function POST(
         productNames.length > 1
           ? `تم تسليم طلبك (${productNames.length} منتجات) بنجاح. شكراً لثقتك بـ MJ Store!`
           : `تم تسليم طلب "${firstProductName}" بنجاح. شكراً لثقتك بـ MJ Store!`,
-      link: `/chat?room=${roomId}`,
+      link: `/account/orders/${room.order_ref}`,
     });
   }
 

@@ -1,8 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { requireActiveUser } from "../../../lib/auth/requireAuthContext";
-
-const STAFF_ROLES = ["owner", "admin", "moderator", "helper"];
+import { requireActiveUser, isStaff as isStaffRole } from "../../../lib/auth/requireAuthContext";
 
 /* ─── GET /api/chat/unread ───────────────────────────────────────────────────
  * Staff → number of OPEN customer rooms with an unread customer message.
@@ -21,12 +19,19 @@ export async function GET(req: Request) {
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.SUPABASE_SERVICE_ROLE_KEY!
   );
-  const isStaff = STAFF_ROLES.includes(ctx.role);
+  const isStaff = isStaffRole(ctx);
+
+  // Scope: 'support' counts only the support chat; 'order' only order chats.
+  // Default = all. order_ref is the migration-safe discriminator (≡ room_type).
+  const scope = new URL(req.url).searchParams.get("scope");
 
   if (isStaff) {
-    const { data: rooms, error: roomsErr } = await supabase
+    let sq = supabase
       .from("chat_rooms")
       .select("id, last_message_at, staff_last_read_at, last_sender_is_staff, status");
+    if (scope === "support") sq = sq.is("order_ref", null);
+    else if (scope === "order") sq = sq.not("order_ref", "is", null);
+    const { data: rooms, error: roomsErr } = await sq;
 
     if (roomsErr) {
       // Migration pending — no unread tracking yet
@@ -58,17 +63,23 @@ export async function GET(req: Request) {
 
   // Regular user — count their rooms that have an unread staff reply.
   let rooms: any[] | null = null;
-  const fullU = await supabase
+  let fullUq = supabase
     .from("chat_rooms")
     .select("id, last_message_at, user_last_read_at, last_sender_is_staff, customer_cleared_at")
     .eq("user_id", ctx.userId);
+  if (scope === "support") fullUq = fullUq.is("order_ref", null);
+  else if (scope === "order") fullUq = fullUq.not("order_ref", "is", null);
+  const fullU = await fullUq;
   if (!fullU.error) {
     rooms = fullU.data as any[];
   } else {
-    const baseU = await supabase
+    let baseUq = supabase
       .from("chat_rooms")
       .select("id, last_message_at, user_last_read_at, last_sender_is_staff")
       .eq("user_id", ctx.userId);
+    if (scope === "support") baseUq = baseUq.is("order_ref", null);
+    else if (scope === "order") baseUq = baseUq.not("order_ref", "is", null);
+    const baseU = await baseUq;
     if (baseU.error) return NextResponse.json({ success: true, count: 0 });
     rooms = baseU.data as any[];
   }

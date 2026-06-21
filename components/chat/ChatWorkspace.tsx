@@ -406,10 +406,19 @@ export default function ChatWorkspace({
   variant = "floating",
   onRequestClose,
   initialRoomId = null,
+  scope = "all",
+  scopeOrderRef = null,
+  hideSidebar = false,
 }: {
   variant?: "floating" | "page";
   onRequestClose?: () => void;
   initialRoomId?: string | null;
+  /** 'support' = global support widget · 'order' = a single order's chat. */
+  scope?: "support" | "order" | "all";
+  /** When scope='order', restrict to this order's room. */
+  scopeOrderRef?: string | null;
+  /** Hide the room sidebar (embedded single-room views). */
+  hideSidebar?: boolean;
 }) {
   const { accessToken, role, profile } = useAuth();
   const userId = (profile as Record<string, unknown> | null)?.id as string | null ?? null;
@@ -533,12 +542,16 @@ export default function ChatWorkspace({
     if (!accessToken) return;
     if (!silent) setRoomsLoading(true);
     try {
-      const res = await fetch("/api/chat/rooms", { headers: hdrs() });
+      const qs = new URLSearchParams();
+      if (scope !== "all") qs.set("scope", scope);
+      if (scope === "order" && scopeOrderRef) qs.set("orderRef", scopeOrderRef);
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      const res = await fetch(`/api/chat/rooms${suffix}`, { headers: hdrs() });
       const d = await res.json();
       if (d.success) setRooms(d.data ?? []);
     } catch {}
     if (!silent) setRoomsLoading(false);
-  }, [accessToken, hdrs]);
+  }, [accessToken, hdrs, scope, scopeOrderRef]);
 
   const ensureRoom = useCallback(async (): Promise<string | null> => {
     if (!accessToken) return null;
@@ -827,7 +840,7 @@ export default function ChatWorkspace({
   const customerName = roomMeta.customerName ?? activeRoom?.userName ?? null;
   const chatTitle    = roomMeta.title ?? (isStaff ? (activeRoom?.userName ?? translate("chat.workspace.customers")) : translate("account.support"));
 
-  const showSidebarPanel  = isStaff || variant === "page" || rooms.length > 1;
+  const showSidebarPanel  = !hideSidebar && (isStaff || variant === "page" || rooms.length > 1);
   const hasActive         = showSidebarPanel ? !!activeRoomId : true;
   const awaitingPayment   = orderStatus === "Awaiting Payment";
   const paymentRejected   = orderStatus === "payment_rejected";
