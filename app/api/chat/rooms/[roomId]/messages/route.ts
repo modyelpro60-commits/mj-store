@@ -68,20 +68,41 @@ export async function GET(
   let orderPaymentMethod: string | null = null;
   let orderCustomerName: string | null = null;
   let orderCreatedAt: string | null = null;
+  // Extended order details (for the enriched admin order panel — mirrors
+  // /api/orders/[orderRef] so staff see the same info the customer sees).
+  let orderPaymentProofUrl: string | null = null;
+  let orderPaymentAccount: Record<string, unknown> | null = null;
+  let orderUsdtAmount: number | null = null;
+  let orderUsdtRate: number | null = null;
+  let orderUsdtFeePct: number | null = null;
+  let orderCustomerPhone: string | null = null;
+  let orderHandledByName: string | null = null;
+  let orderHandledAt: string | null = null;
   if (room.order_ref) {
+    // Use select("*") + defensive mapping so a not-yet-migrated column never
+    // makes PostgREST error out and blank the whole order panel.
     const { data: ord } = await supabase
       .from("orders")
-      .select("status, product_name, product_image, price, payment_method, customer_name, created_at")
+      .select("*")
       .eq("order_ref", room.order_ref)
       .limit(1)
       .maybeSingle();
-    orderStatus        = (ord?.status         as string) ?? null;
-    orderProductName   = (ord?.product_name   as string) ?? null;
-    orderProductImage  = (ord?.product_image  as string) ?? null;
-    orderPrice         = (ord?.price          as number | string) ?? null;
-    orderPaymentMethod = (ord?.payment_method as string) ?? null;
-    orderCustomerName  = (ord?.customer_name  as string) ?? null;
-    orderCreatedAt     = (ord?.created_at     as string) ?? null;
+    const o = (ord ?? {}) as Record<string, unknown>;
+    orderStatus          = (o.status         as string) ?? null;
+    orderProductName     = (o.product_name   as string) ?? null;
+    orderProductImage    = (o.product_image  as string) ?? null;
+    orderPrice           = (o.price          as number | string) ?? null;
+    orderPaymentMethod   = (o.payment_method as string) ?? null;
+    orderCustomerName    = (o.customer_name  as string) ?? null;
+    orderCreatedAt       = (o.created_at     as string) ?? null;
+    orderPaymentProofUrl = (o.payment_proof_url as string) ?? null;
+    orderPaymentAccount  = (o.payment_account_snapshot as Record<string, unknown> | null) ?? null;
+    orderUsdtAmount      = (o.usdt_amount    as number | null) ?? null;
+    orderUsdtRate        = (o.usdt_rate      as number | null) ?? null;
+    orderUsdtFeePct      = (o.usdt_fee_pct   as number | null) ?? null;
+    orderCustomerPhone   = (o.customer_phone as string) ?? null;
+    orderHandledByName   = (o.handled_by_name as string) ?? null;
+    orderHandledAt       = (o.handled_at     as string) ?? null;
   }
 
   // Grace / clear logic. On close we stamp customer_cleared_at = closed_at + 60s.
@@ -165,6 +186,15 @@ export async function GET(
     paymentMethod:    orderPaymentMethod,
     customerName:     orderCustomerName,
     orderCreatedAt,
+    // Extended order details for the enriched admin order panel
+    paymentProofUrl:  orderPaymentProofUrl,
+    paymentAccount:   orderPaymentAccount,
+    usdtAmount:       orderUsdtAmount,
+    usdtRate:         orderUsdtRate,
+    usdtFeePct:       orderUsdtFeePct,
+    customerPhone:    orderCustomerPhone,
+    handledByName:    orderHandledByName,
+    handledAt:        orderHandledAt,
   };
 
   let roomMeta;

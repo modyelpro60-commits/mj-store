@@ -93,6 +93,15 @@ type RoomMeta = {
   paymentMethod?: string | null;
   customerName?: string | null;
   orderCreatedAt?: string | null;
+  // Extended order details (enriched order panel)
+  paymentProofUrl?: string | null;
+  paymentAccount?: Record<string, unknown> | null;
+  usdtAmount?: number | null;
+  usdtRate?: number | null;
+  usdtFeePct?: number | null;
+  customerPhone?: string | null;
+  handledByName?: string | null;
+  handledAt?: string | null;
 };
 
 /* ═══════════════════════════════════════════════════════════
@@ -850,6 +859,18 @@ export default function ChatWorkspace({
   const customerName = roomMeta.customerName ?? activeRoom?.userName ?? null;
   const chatTitle    = roomMeta.title ?? (isStaff ? (activeRoom?.userName ?? translate("chat.workspace.customers")) : translate("account.support"));
 
+  /* Extended order details (enriched order panel — staff only) */
+  const paymentProofUrl = roomMeta.paymentProofUrl ?? null;
+  const paymentAccount  = roomMeta.paymentAccount ?? null;
+  const paidTo = paymentAccount
+    ? ((paymentAccount.account_label as string) || (paymentAccount.account_value as string) || (paymentAccount.name as string) || null)
+    : null;
+  const usdtAmount    = roomMeta.usdtAmount ?? null;
+  const customerPhone = roomMeta.customerPhone ?? null;
+  const handledByName = roomMeta.handledByName ?? null;
+  const handledAt     = roomMeta.handledAt ?? null;
+  const orderCompleted = orderStatus === "Completed";
+
   const showSidebarPanel  = !hideSidebar && (isStaff || variant === "page" || rooms.length > 1);
   const hasActive         = showSidebarPanel ? !!activeRoomId : true;
   const awaitingPayment   = orderStatus === "Awaiting Payment";
@@ -1513,7 +1534,7 @@ export default function ChatWorkspace({
                   <motion.div
                     key="side-panel"
                     initial={{ width: 0, opacity: 0 }}
-                    animate={{ width: 220, opacity: 1 }}
+                    animate={{ width: 264, opacity: 1 }}
                     exit={{ width: 0, opacity: 0 }}
                     transition={{ type: "spring", stiffness: 300, damping: 30 }}
                     className="hidden lg:flex flex-col border-s border-white/[0.04] overflow-hidden flex-shrink-0"
@@ -1541,7 +1562,6 @@ export default function ChatWorkspace({
                         <PanelRow icon={<Package className="h-3.5 w-3.5" />} label="Product" value={productName ?? "—"} />
                         {orderRef && <PanelRow icon={<Shield className="h-3.5 w-3.5" />} label="Order ID" value={`#${String(orderRef).slice(0,8).toUpperCase()}`} mono />}
                         {orderPrice && <PanelRow icon={<DollarSign className="h-3.5 w-3.5" />} label="Total" value={orderPrice} accent />}
-                        {paymentMethod && <PanelRow icon={<CreditCard className="h-3.5 w-3.5" />} label="Payment" value={paymentMethod} />}
                         {orderCreated && <PanelRow icon={<Clock className="h-3.5 w-3.5" />} label="Created" value={fmtDate(orderCreated, locale)} />}
                         {orderStatus && (
                           <div className="pt-1">
@@ -1549,6 +1569,52 @@ export default function ChatWorkspace({
                           </div>
                         )}
                       </div>
+
+                      {/* Payment information */}
+                      {(paymentMethod || paidTo || usdtAmount != null) && (
+                        <div className="space-y-2.5 border-t border-white/[0.05] pt-4">
+                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Payment</p>
+                          {paymentMethod && <PanelRow icon={<CreditCard className="h-3.5 w-3.5" />} label="Method" value={paymentMethod} />}
+                          {paidTo && <PanelRow icon={<ShieldCheck className="h-3.5 w-3.5" />} label="Paid To" value={paidTo} />}
+                          {usdtAmount != null && <PanelRow icon={<DollarSign className="h-3.5 w-3.5" />} label="USDT" value={String(usdtAmount)} />}
+                        </div>
+                      )}
+
+                      {/* Payment proof */}
+                      {paymentProofUrl && (
+                        <div className="space-y-2 border-t border-white/[0.05] pt-4">
+                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Payment Proof</p>
+                          <button
+                            onClick={() => setViewerSrc(paymentProofUrl)}
+                            className="group relative block w-full overflow-hidden rounded-xl border border-white/[0.06] transition hover:border-purple-500/30"
+                            title="View payment proof"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={paymentProofUrl} alt="Payment proof" className="max-h-40 w-full object-cover" />
+                            <span className="absolute inset-0 grid place-items-center bg-black/0 text-white/0 transition group-hover:bg-black/40 group-hover:text-white/90">
+                              <ZoomIn className="h-5 w-5" />
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {/* Delivery information */}
+                      {orderCompleted && (handledByName || handledAt) && (
+                        <div className="space-y-2.5 border-t border-white/[0.05] pt-4">
+                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Delivery</p>
+                          {handledByName && <PanelRow icon={<PackageCheck className="h-3.5 w-3.5" />} label="Delivered By" value={handledByName} />}
+                          {handledAt && <PanelRow icon={<Clock className="h-3.5 w-3.5" />} label="Delivered At" value={fmtDate(handledAt, locale)} />}
+                        </div>
+                      )}
+
+                      {/* Customer notes */}
+                      {(customerName || customerPhone) && (
+                        <div className="space-y-2.5 border-t border-white/[0.05] pt-4">
+                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Customer</p>
+                          {customerName && <PanelRow icon={<Users className="h-3.5 w-3.5" />} label="Name" value={customerName} />}
+                          {customerPhone && <PanelRow icon={<CreditCard className="h-3.5 w-3.5" />} label="Phone" value={customerPhone} />}
+                        </div>
+                      )}
                     </div>
                   </motion.div>
                 )}
