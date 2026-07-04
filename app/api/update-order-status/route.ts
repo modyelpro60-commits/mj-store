@@ -14,7 +14,13 @@ type OrderStatus = (typeof ALLOWED_STATUSES)[number];
 const UPDATE_ACTOR_ROLES: UserRole[] = ["admin", "moderator"];
 
 export async function POST(req: Request) {
-  const ctx = await requireRole(req, UPDATE_ACTOR_ROLES);
+  let ctx;
+  try {
+    ctx = await requireRole(req, UPDATE_ACTOR_ROLES);
+  } catch (err) {
+    if (err instanceof Response) return err;
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
   const body = (await req.json()) as { id?: number; status?: string };
   const id = body.id;
   const status = body.status;

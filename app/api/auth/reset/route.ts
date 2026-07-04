@@ -23,9 +23,18 @@ export async function POST(req: Request) {
   if (!emL.ok) return tooManyRequests(emL.retryAfter, `Too many reset requests for this email. Try again later.`);
 
   const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!);
-  const redirectTo = typeof body.redirectTo === "string" && body.redirectTo.startsWith("http")
-    ? body.redirectTo
-    : undefined;
+  // Only allow same-origin redirects — never a client-supplied external URL
+  // (open-redirect / phishing guard on the reset link).
+  const redirectTo = (() => {
+    if (typeof body.redirectTo !== "string") return undefined;
+    try {
+      const target = new URL(body.redirectTo);
+      const self = new URL(req.url);
+      return target.origin === self.origin ? target.toString() : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   // Fire-and-forget result; never reveal whether the email exists.
   await anon.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo } : undefined).catch(() => {});
 

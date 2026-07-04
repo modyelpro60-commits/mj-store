@@ -68,6 +68,12 @@ export async function GET(
 
   // Fallback: legacy orders stored before user_id existed — still keyed on the
   // same order_ref, matched by the customer's profile name.
+  //
+  // SECURITY: this fallback is scoped to rows with NO user_id (`is("user_id",
+  // null)`). full_name is user-controlled, so without that scope a user could
+  // rename themselves to a victim's name and read the victim's (owned) orders.
+  // Restricting to orphaned rows means the name match can only ever surface
+  // pre-migration orders that belong to nobody yet.
   if (!row) {
     const { data: profile } = await supabase
       .from("profiles")
@@ -81,6 +87,7 @@ export async function GET(
         .select("*")
         .eq("order_ref", orderRef)
         .eq("customer_name", customerName)
+        .is("user_id", null)
         .maybeSingle();
       row = (byName as Record<string, unknown> | null) ?? null;
     }

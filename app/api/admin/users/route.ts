@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "../../../lib/auth/requireAdmin";
 import { computeCustomerLevel } from "../../../../lib/loyalty/levels";
 import { loadLoyaltyThresholds } from "../../../lib/loyalty/thresholds";
+import { sanitizeOrValue } from "../../../lib/security/pgFilter";
 
 const ROLE_OPTIONS = ["user", "helper", "moderator", "admin", "owner"] as const;
 type RoleOption = (typeof ROLE_OPTIONS)[number];
@@ -103,8 +104,9 @@ export async function GET(req: Request) {
       .order("created_at", { ascending: false })
       .limit(limit);
 
-    if (search) {
-      query = query.or(`email.ilike.%${search}%,full_name.ilike.%${search}%`);
+    const safeSearch = sanitizeOrValue(search);
+    if (safeSearch) {
+      query = query.or(`email.ilike.%${safeSearch}%,full_name.ilike.%${safeSearch}%`);
     }
 
     if (roleFilter) {

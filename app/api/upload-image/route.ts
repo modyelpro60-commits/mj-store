@@ -8,14 +8,20 @@ const supabase = createClient(
 );
 
 const PRODUCT_IMAGE_ROLES: UserRole[] = ["admin", "moderator"];
+const MAX_BYTES = 8 * 1024 * 1024; // 8 MB
 
 export async function POST(req: Request) {
   // Admin + Moderator
-  await requireRole(req, PRODUCT_IMAGE_ROLES);
+  try {
+    await requireRole(req, PRODUCT_IMAGE_ROLES);
+  } catch (err) {
+    if (err instanceof Response) return err;
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
 
   try {
     const formData = await req.formData();
-    const file = formData.get("file") as File;
+    const file = formData.get("file") as File | null;
 
     if (!file) {
       console.warn("[upload-image] No file uploaded");
@@ -25,12 +31,27 @@ export async function POST(req: Request) {
       );
     }
 
+    if (!file.type.startsWith("image/")) {
+      return NextResponse.json(
+        { success: false, error: "File must be an image" },
+        { status: 400 }
+      );
+    }
+    if (file.size > MAX_BYTES) {
+      return NextResponse.json(
+        { success: false, error: "Image too large (max 8MB)" },
+        { status: 400 }
+      );
+    }
+
     console.log("[upload-image] Received file:", file.name, "size:", file.size, "type:", file.type);
 
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    const fileName = `${Date.now()}-${file.name}`;
+    // Sanitize the filename — never trust the client-supplied name in a storage key.
+    const safeName = file.name.replace(/[^\w.\-]/g, "_");
+    const fileName = `${Date.now()}-${safeName}`;
 
     console.log("[upload-image] Uploading to storage as:", fileName);
 

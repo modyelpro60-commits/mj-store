@@ -13,7 +13,13 @@ const PRODUCT_MUTATION_ROLES: UserRole[] = ["admin", "moderator"];
 
 export async function POST(req: Request) {
   // Admin + Moderator can create products
-  const ctx = await requireRole(req, PRODUCT_MUTATION_ROLES);
+  let ctx;
+  try {
+    ctx = await requireRole(req, PRODUCT_MUTATION_ROLES);
+  } catch (err) {
+    if (err instanceof Response) return err;
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
 
   try {
     const body = await req.json();
