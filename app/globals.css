@@ -397,6 +397,11 @@
   50%        { transform: translateY(-3px) rotate( 2deg); }
 }
 
+/* Avatar Frame Spin — rotates animated frame rings (epic/legendary) */
+@keyframes mj-frame-spin {
+  to { transform: rotate(360deg); }
+}
+
 /* Owner Card Glow — ambient glow pulse for cards/panels           */
 @keyframes mj-owner-card-glow {
   0%,  100% {

@@ -21,6 +21,9 @@ import Image from "next/image";
 import { useState } from "react";
 import { useAvatarAssignments } from "../../lib/avatars/useAvatarAssignments";
 import { pickAvatarUrl } from "../../lib/avatars/resolveAvatar";
+import { useFrames } from "../../lib/frames/useFrames";
+import { pickFrameRule } from "../../lib/frames/pickFrame";
+import AvatarFrame from "./AvatarFrame";
 
 export type AvatarType = "user" | "verified" | "helper" | "moderator" | "admin" | "owner";
 
@@ -33,6 +36,12 @@ export interface UserAvatarProps {
   loyaltyLevel?: string | null;
   size?: "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
   className?: string;
+  /** Explicit frame override (built-in slug). Skips rule-based resolution. */
+  frameSlug?: string | null;
+  /** Explicit frame image override (uploaded frame). Skips rule resolution. */
+  frameImageUrl?: string | null;
+  /** Disable the decorative frame entirely. */
+  noFrame?: boolean;
 }
 
 /* ── Rank resolution ────────────────────────────────────────────── */
@@ -206,6 +215,9 @@ export default function UserAvatar({
   loyaltyLevel,
   size = "md",
   className = "",
+  frameSlug,
+  frameImageUrl,
+  noFrame = false,
 }: UserAvatarProps) {
   const type   = resolveAvatarType(role, verified);
   const px     = SZ_PX[size];
@@ -217,6 +229,13 @@ export default function UserAvatar({
   const assignments = useAvatarAssignments();
   const assignedUrl = pickAvatarUrl(assignments, { role, vipTier, loyaltyLevel });
   const showAssigned = !!assignedUrl && !assignedErr;
+
+  // Decorative frame (Role → VIP → Loyalty rule), or an explicit override.
+  const frameRules = useFrames();
+  const ruleFrame = pickFrameRule(frameRules, { role, vipTier, loyaltyLevel });
+  const fSlug  = noFrame ? null : (frameSlug ?? ruleFrame?.slug ?? null);
+  const fImage = noFrame ? null : (frameImageUrl ?? ruleFrame?.image_url ?? null);
+  const hasFrame = !!(fImage || fSlug);
 
   // Crown badge offset scales with avatar size
   const crownSz: Record<NonNullable<UserAvatarProps["size"]>, string> = {
@@ -231,8 +250,8 @@ export default function UserAvatar({
   return (
     <div className={`relative shrink-0 ${SZ_CLS[size]} ${className}`} aria-hidden>
 
-      {/* Outer animated gold ring for Owner */}
-      {isOwner && (
+      {/* Outer animated gold ring for Owner (suppressed when a frame is shown) */}
+      {isOwner && !hasFrame && (
         <div
           className="absolute inset-[-3px] rounded-full"
           style={{
@@ -247,7 +266,7 @@ export default function UserAvatar({
       <div
         className="absolute inset-0 rounded-full overflow-hidden"
         style={{
-          boxShadow: isOwner ? undefined : GLOW[type],
+          boxShadow: hasFrame ? undefined : (isOwner ? undefined : GLOW[type]),
           zIndex: 1,
         }}
       >
@@ -278,6 +297,9 @@ export default function UserAvatar({
           />
         )}
       </div>
+
+      {/* Decorative frame ring (image or built-in SVG) */}
+      {hasFrame && <AvatarFrame slug={fSlug} imageUrl={fImage} />}
 
       {/* Owner premium crown overlay badge */}
       {isOwner && (

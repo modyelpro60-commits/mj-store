@@ -409,6 +409,7 @@ export default function ChatWorkspace({
   scope = "all",
   scopeOrderRef = null,
   hideSidebar = false,
+  asCustomer = false,
 }: {
   variant?: "floating" | "page";
   onRequestClose?: () => void;
@@ -417,15 +418,24 @@ export default function ChatWorkspace({
   scope?: "support" | "order" | "all";
   /** When scope='order', restrict to this order's room. */
   scopeOrderRef?: string | null;
+  /**
+   * Force the customer experience regardless of the viewer's role. Used on
+   * customer-facing routes (order details, /chat) so a staff/owner test
+   * account never sees admin chrome ("Customers", deliver/confirm actions).
+   * Admin chat omits this → staff tooling is unchanged.
+   */
+  asCustomer?: boolean;
   /** Hide the room sidebar (embedded single-room views). */
   hideSidebar?: boolean;
 }) {
   const { accessToken, role, profile } = useAuth();
   const userId = (profile as Record<string, unknown> | null)?.id as string | null ?? null;
   const { language, translate } = useLanguage();
-  const isStaff = STAFF_ROLES.includes(role ?? "");
-  const isOwner = role === "owner";
-  const isAdmin = role === "admin" || role === "owner"; // owner has all admin capabilities
+  // `asCustomer` forces the customer experience even for staff/owner accounts,
+  // so customer-facing routes never leak admin terminology or admin controls.
+  const isStaff = !asCustomer && STAFF_ROLES.includes(role ?? "");
+  const isOwner = !asCustomer && role === "owner";
+  const isAdmin = !asCustomer && (role === "admin" || role === "owner"); // owner has all admin capabilities
   const dir    = language === "ar" ? "rtl" : "ltr";
   const locale = language === "ar" ? "ar-EG" : language === "fr" ? "fr-FR" : "en-US";
   const withVars = (key: string, vars: Record<string, string>) =>

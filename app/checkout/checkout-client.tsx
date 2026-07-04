@@ -108,16 +108,20 @@ function StepIndicator({ step }: { step: Step }) {
 }
 
 /* ─────────────────────────── Success Screen ─────────────────── */
-function SuccessScreen({ orderId, roomId }: { orderId: number | null; roomId: string | null }) {
+function SuccessScreen({ orderId, roomId, orderRef }: { orderId: number | null; roomId: string | null; orderRef: string | null }) {
   const router = useRouter();
   const { translate } = useLanguage();
 
+  // Navigate to the order's dedicated chat page; fall back to /account if orderRef
+  // is missing (should not happen — create-order API now always returns it).
+  const chatTarget = orderRef ? `/account/orders/${encodeURIComponent(orderRef)}` : "/account";
+
   useEffect(() => {
     const t = setTimeout(() => {
-      router.push("/account");
+      router.push(chatTarget);
     }, 3000);
     return () => clearTimeout(t);
-  }, [roomId, router]);
+  }, [chatTarget, router]);
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-zinc-950 text-white px-4">
@@ -170,7 +174,7 @@ function SuccessScreen({ orderId, roomId }: { orderId: number | null; roomId: st
 
           <div className="mt-7 flex flex-col gap-3">
             <motion.button
-              onClick={() => router.push("/account")}
+              onClick={() => router.push(chatTarget)}
               whileHover={{ scale: 1.02 }}
               whileTap={{ scale: 0.98 }}
               className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-purple-600 to-fuchsia-600 px-7 py-3.5 text-base font-black text-white shadow-[0_0_30px_rgba(168,85,247,0.35)]"
@@ -234,6 +238,7 @@ export default function CheckoutClient() {
   const [success,    setSuccess]    = useState(false);
   const [orderId,    setOrderId]    = useState<number | null>(null);
   const [roomId,     setRoomId]     = useState<string | null>(null);
+  const [orderRef,   setOrderRef]   = useState<string | null>(null);
 
   /* ── Prefill name from profile ── */
   useEffect(() => {
@@ -401,11 +406,12 @@ export default function CheckoutClient() {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify(orderBody),
       });
-      const data = await res.json() as { success?: boolean; orderId?: number; roomId?: string; error?: string };
+      const data = await res.json() as { success?: boolean; orderId?: number; roomId?: string; orderRef?: string; error?: string };
 
       if (data.success) {
         setOrderId(data.orderId ?? null);
         setRoomId(data.roomId ?? null);
+        setOrderRef(data.orderRef ?? null);
         setSuccess(true);
         void trackEvent(product.id, "add_to_cart");
       } else {
@@ -462,7 +468,7 @@ export default function CheckoutClient() {
     );
   }
 
-  if (success) return <SuccessScreen orderId={orderId} roomId={roomId} />;
+  if (success) return <SuccessScreen orderId={orderId} roomId={roomId} orderRef={orderRef} />;
 
   /* ═══════════════ MAIN LAYOUT ═══════════════ */
   return (

@@ -222,5 +222,5 @@ export async function POST(req: Request) {
   /* ── Analytics ─────────────────────────────────────────────────── */
   void trackServerEvent(String(productId), "purchase", userId);
 
-  return NextResponse.json({ success: true, orderId, roomId });
+  return NextResponse.json({ success: true, orderId, roomId, orderRef });
 }

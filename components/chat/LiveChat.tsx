@@ -1,12 +1,23 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import { MessageCircle, X } from "lucide-react";
 import { useAuth } from "../auth/AuthProvider";
 import { useChatUnread } from "./useChatUnread";
-import ChatWorkspace from "./ChatWorkspace";
 import { useLanguage } from "../../lib/i18n/LanguageProvider";
+
+// Lazily loaded — keeps ChatWorkspace (1764 lines + framer-motion) out of the
+// root client bundle. The chunk is fetched only when the user first opens chat.
+const ChatWorkspace = dynamic(() => import("./ChatWorkspace"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex h-full w-full items-center justify-center bg-[#0B0B18]">
+      <div className="h-5 w-5 animate-spin rounded-full border-2 border-zinc-700 border-t-zinc-400" />
+    </div>
+  ),
+});
 
 export default function LiveChat() {
   const { accessToken, isLoading, role } = useAuth();
@@ -18,7 +29,12 @@ export default function LiveChat() {
   const [open, setOpen] = useState(false);
   const [initialRoomId, setInitialRoomId] = useState<string | null>(null);
   // Floating widget is customer SUPPORT only — never order chats.
-  const unread = useChatUnread(accessToken, loggedIn, 5000, "support");
+  const unread = useChatUnread(
+    accessToken,
+    loggedIn,
+    process.env.NODE_ENV === "development" ? 30_000 : 5_000,
+    "support"
+  );
 
   // After a manual payment we open the chat on that specific order thread.
   // Event → handles client-side navigation (LiveChat stays mounted).
@@ -64,7 +80,7 @@ export default function LiveChat() {
               height: "min(560px, calc(100vh - 110px))",
             }}
           >
-            <ChatWorkspace variant="floating" scope="support" onRequestClose={() => setOpen(false)} initialRoomId={initialRoomId} />
+            <ChatWorkspace variant="floating" scope="support" onRequestClose={() => setOpen(false)} initialRoomId={initialRoomId} asCustomer />
           </motion.div>
         )}
       </AnimatePresence>

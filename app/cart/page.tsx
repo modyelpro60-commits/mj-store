@@ -21,11 +21,18 @@ import {
   Trash2,
   Wallet,
 } from "lucide-react";
+import dynamic from "next/dynamic";
 import CommandBar from "../../components/nav/CommandBar";
 import { useAuth } from "../../components/auth/AuthProvider";
 import { useCart } from "../../components/cart/CartProvider";
-import PaymentModal from "../../components/cart/PaymentModal";
 import { useLanguage } from "../../lib/i18n/LanguageProvider";
+
+// Lazily loaded — PaymentModal (816 lines) is only needed after the user
+// clicks "Pay Now". Keeps the cart page's initial bundle lean.
+const PaymentModal = dynamic(() => import("../../components/cart/PaymentModal"), {
+  ssr: false,
+  loading: () => null, // modal starts closed; nothing to render during chunk fetch
+});
 
 /* ── helpers ─────────────────────────────────────────────────── */
 function egp(n: number) {
