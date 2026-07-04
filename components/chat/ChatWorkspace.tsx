@@ -26,7 +26,6 @@ import {
   RotateCcw,
   Send,
   Settings,
-  Shield,
   ShieldCheck,
   Smile,
   Trash2,
@@ -46,6 +45,7 @@ import { useLanguage } from "../../lib/i18n/LanguageProvider";
 import ImageViewer from "./ImageViewer";
 import { useTypingBroadcast } from "./useTypingBroadcast";
 import { useChatSounds } from "./useChatSounds";
+import OrderDetailPanel, { type OrderView } from "../orders/OrderDetailPanel";
 
 /* ═══════════════════════════════════════════════════════════
    Types
@@ -478,7 +478,6 @@ export default function ChatWorkspace({
   const [emojiOpen,    setEmojiOpen]    = useState(false);
   const [imgPreview,   setImgPreview]   = useState<{ file: File; url: string } | null>(null);
   const [timelineOpen, setTimelineOpen] = useState(true);
-  const [sidePanelOpen,setSidePanelOpen]= useState(false);
   const [mobileActions,setMobileActions]= useState(false);
 
   /* ── Refs ── */
@@ -869,7 +868,26 @@ export default function ChatWorkspace({
   const customerPhone = roomMeta.customerPhone ?? null;
   const handledByName = roomMeta.handledByName ?? null;
   const handledAt     = roomMeta.handledAt ?? null;
-  const orderCompleted = orderStatus === "Completed";
+
+  /* Full order view — the SAME shape the customer order page renders, so the
+     admin sees an identical order presentation (product, timeline, payment,
+     proof, delivery, notes) above the conversation. */
+  const orderView: OrderView = {
+    orderRef,
+    productName,
+    productImage,
+    status:          orderStatus ?? "Pending",
+    price:           roomMeta.price ?? null,
+    paymentMethod,
+    paidTo,
+    usdtAmount,
+    paymentProofUrl,
+    handledByName,
+    handledAt,
+    customerName,
+    customerPhone,
+    createdAt:       orderCreated,
+  };
 
   const showSidebarPanel  = !hideSidebar && (isStaff || variant === "page" || rooms.length > 1);
   const hasActive         = showSidebarPanel ? !!activeRoomId : true;
@@ -880,7 +898,6 @@ export default function ChatWorkspace({
   const showRejectedBanner= !isStaff && paymentRejected;
   const isTerminalOrder   = !!orderStatus && (TERMINAL_STATUSES as readonly string[]).includes(orderStatus);
   const customerCanSend   = isStaff || (!isClosed && !roomMeta.closing && !isTerminalOrder && !paymentRejected);
-  const showOrderPanel    = !!orderRef && (isStaff ? true : !!productName);
 
   /* sidebar layout */
   const expanded = showSidebar || !activeRoomId;
@@ -1110,8 +1127,9 @@ export default function ChatWorkspace({
             )}
           </AnimatePresence>
 
-          {/* Order timeline (collapsible) */}
-          {orderRef && hasActive && (
+          {/* Order timeline (collapsible) — non-staff only; staff get the full
+              inline OrderDetailPanel (with its own timeline) below. */}
+          {orderRef && hasActive && !isStaff && (
             <div className="border-t border-white/[0.04]">
               <button
                 onClick={() => setTimelineOpen(v => !v)}
@@ -1219,6 +1237,13 @@ export default function ChatWorkspace({
                   className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-0.5"
                   style={{ scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,0.06) transparent" }}
                 >
+                  {/* Full order view (staff) — the SAME sections the customer
+                      sees on their order page, rendered above the conversation. */}
+                  {isStaff && orderRef && hasActive && (
+                    <div className="mb-4 flex-shrink-0">
+                      <OrderDetailPanel variant="embedded" order={orderView} onViewImage={setViewerSrc} />
+                    </div>
+                  )}
                   {msgsLoading ? (
                     <div className="flex items-center justify-center h-full gap-2 text-white/15">
                       <Loader2 className="h-5 w-5 animate-spin" />
@@ -1515,112 +1540,9 @@ export default function ChatWorkspace({
             )}
           </div>
 
-          {/* ── Right sticky Order Panel (desktop) ── */}
-          {showOrderPanel && hasActive && (
-            <>
-              {/* Toggle button (desktop) */}
-              <button
-                onClick={() => setSidePanelOpen(v => !v)}
-                className="hidden lg:flex h-full w-6 items-center justify-center border-s border-white/[0.04] hover:bg-white/[0.02] transition-colors flex-shrink-0"
-                title={sidePanelOpen ? "Hide order panel" : "Show order panel"}
-              >
-                {sidePanelOpen
-                  ? <ChevronRight className="h-3 w-3 text-white/20" />
-                  : <ChevronRight className="h-3 w-3 text-white/20 rotate-180" />}
-              </button>
-
-              <AnimatePresence initial={false}>
-                {sidePanelOpen && (
-                  <motion.div
-                    key="side-panel"
-                    initial={{ width: 0, opacity: 0 }}
-                    animate={{ width: 264, opacity: 1 }}
-                    exit={{ width: 0, opacity: 0 }}
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    className="hidden lg:flex flex-col border-s border-white/[0.04] overflow-hidden flex-shrink-0"
-                    style={{ background: "rgba(5,5,18,0.92)" }}
-                  >
-                    <div className="p-4 flex flex-col gap-4 overflow-y-auto flex-1">
-                      <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Order Summary</p>
-
-                      {/* Product image */}
-                      {productImage ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={productImage}
-                          alt={productName ?? "Product"}
-                          className="w-full aspect-video rounded-xl object-cover border border-white/[0.06]"
-                        />
-                      ) : (
-                        <div className="w-full aspect-video rounded-xl border border-white/[0.04] bg-purple-500/[0.05] grid place-items-center">
-                          <Package className="h-8 w-8 text-white/[0.06]" />
-                        </div>
-                      )}
-
-                      {/* Details */}
-                      <div className="space-y-2.5">
-                        <PanelRow icon={<Package className="h-3.5 w-3.5" />} label="Product" value={productName ?? "—"} />
-                        {orderRef && <PanelRow icon={<Shield className="h-3.5 w-3.5" />} label="Order ID" value={`#${String(orderRef).slice(0,8).toUpperCase()}`} mono />}
-                        {orderPrice && <PanelRow icon={<DollarSign className="h-3.5 w-3.5" />} label="Total" value={orderPrice} accent />}
-                        {orderCreated && <PanelRow icon={<Clock className="h-3.5 w-3.5" />} label="Created" value={fmtDate(orderCreated, locale)} />}
-                        {orderStatus && (
-                          <div className="pt-1">
-                            <StatusPill status={orderStatus} />
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Payment information */}
-                      {(paymentMethod || paidTo || usdtAmount != null) && (
-                        <div className="space-y-2.5 border-t border-white/[0.05] pt-4">
-                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Payment</p>
-                          {paymentMethod && <PanelRow icon={<CreditCard className="h-3.5 w-3.5" />} label="Method" value={paymentMethod} />}
-                          {paidTo && <PanelRow icon={<ShieldCheck className="h-3.5 w-3.5" />} label="Paid To" value={paidTo} />}
-                          {usdtAmount != null && <PanelRow icon={<DollarSign className="h-3.5 w-3.5" />} label="USDT" value={String(usdtAmount)} />}
-                        </div>
-                      )}
-
-                      {/* Payment proof */}
-                      {paymentProofUrl && (
-                        <div className="space-y-2 border-t border-white/[0.05] pt-4">
-                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Payment Proof</p>
-                          <button
-                            onClick={() => setViewerSrc(paymentProofUrl)}
-                            className="group relative block w-full overflow-hidden rounded-xl border border-white/[0.06] transition hover:border-purple-500/30"
-                            title="View payment proof"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={paymentProofUrl} alt="Payment proof" className="max-h-40 w-full object-cover" />
-                            <span className="absolute inset-0 grid place-items-center bg-black/0 text-white/0 transition group-hover:bg-black/40 group-hover:text-white/90">
-                              <ZoomIn className="h-5 w-5" />
-                            </span>
-                          </button>
-                        </div>
-                      )}
-
-                      {/* Delivery information */}
-                      {orderCompleted && (handledByName || handledAt) && (
-                        <div className="space-y-2.5 border-t border-white/[0.05] pt-4">
-                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Delivery</p>
-                          {handledByName && <PanelRow icon={<PackageCheck className="h-3.5 w-3.5" />} label="Delivered By" value={handledByName} />}
-                          {handledAt && <PanelRow icon={<Clock className="h-3.5 w-3.5" />} label="Delivered At" value={fmtDate(handledAt, locale)} />}
-                        </div>
-                      )}
-
-                      {/* Customer notes */}
-                      {(customerName || customerPhone) && (
-                        <div className="space-y-2.5 border-t border-white/[0.05] pt-4">
-                          <p className="text-[9px] font-black uppercase tracking-widest text-white/20">Customer</p>
-                          {customerName && <PanelRow icon={<Users className="h-3.5 w-3.5" />} label="Name" value={customerName} />}
-                          {customerPhone && <PanelRow icon={<CreditCard className="h-3.5 w-3.5" />} label="Phone" value={customerPhone} />}
-                        </div>
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </>
-          )}
+          {/* NOTE: the old compact right-side order panel was removed — staff now
+              see the full OrderDetailPanel inline above the conversation, which
+              matches exactly what the customer sees on their order page. */}
         </div>
       </div>
 
@@ -1817,24 +1739,3 @@ function ModalHeader({
   );
 }
 
-function PanelRow({
-  icon, label, value, mono, accent,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  mono?: boolean;
-  accent?: boolean;
-}) {
-  return (
-    <div className="flex items-start gap-2">
-      <span className="text-white/20 mt-0.5 flex-shrink-0">{icon}</span>
-      <div className="min-w-0">
-        <p className="text-[9px] font-black uppercase tracking-widest text-white/20">{label}</p>
-        <p className={`text-[11px] font-bold break-all mt-0.5 ${mono ? "font-mono text-purple-300/70" : accent ? "text-emerald-300" : "text-white/70"}`}>
-          {value}
-        </p>
-      </div>
-    </div>
-  );
-}
