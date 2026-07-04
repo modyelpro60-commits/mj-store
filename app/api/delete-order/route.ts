@@ -9,7 +9,12 @@ const supabase = createClient(
 
 export async function POST(req: Request) {
   // Admin-only
-  await requireAdmin(req);
+  try {
+    await requireAdmin(req);
+  } catch (err) {
+    if (err instanceof Response) return err;
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
 
   try {
     const body = (await req.json()) as { id?: number };

@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { requireRole, type UserRole } from "../../lib/auth/requireAuthContext";
 import { trackServerEvent }   from "../../../lib/analytics/trackServerEvent";
 import { notifyAllStaff }     from "../../../lib/notifications/notifyStaff";
+import { generateOrderRef }   from "../../lib/orders/orderRef";
 
 function svc() {
   return createClient(
@@ -12,12 +13,6 @@ function svc() {
 }
 
 const ORDER_CREATION_ROLES: UserRole[] = ["user", "helper", "moderator", "admin"];
-
-function generateOrderRef(): string {
-  const ts   = Date.now().toString(36).toUpperCase();
-  const rand = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `ORD-${ts}-${rand}`;
-}
 
 export async function POST(req: Request) {
   let ctx;

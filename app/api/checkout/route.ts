@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireActiveUser } from "../../lib/auth/requireAuthContext";
+import { generateOrderRef } from "../../lib/orders/orderRef";
 import { notifyAllStaff }    from "../../../lib/notifications/notifyStaff";
 import {
   normalizePaymentMethodAccount,
@@ -155,7 +156,7 @@ export async function POST(req: Request) {
   (products ?? []).forEach((p: any) => pMap.set(p.id, p));
 
   /* ── 4. Build order rows ── */
-  const orderRef = String(Date.now()).slice(-6);
+  const orderRef = generateOrderRef();
 
   // USDT pricing is owned by the canonical method (Phase 2). Prefer the method
   // row's value; fall back to the client-sent value until the method is backfilled.

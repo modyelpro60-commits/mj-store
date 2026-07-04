@@ -11,7 +11,12 @@ const PRODUCT_CREATE_ROLES: UserRole[] = ["admin", "moderator"];
 
 export async function POST(req: Request) {
   // Admin + Moderator can create products (Active only)
-  await requireRole(req, PRODUCT_CREATE_ROLES);
+  try {
+    await requireRole(req, PRODUCT_CREATE_ROLES);
+  } catch (err) {
+    if (err instanceof Response) return err;
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
 
   const body = await req.json();
 

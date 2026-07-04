@@ -177,7 +177,7 @@ export async function GET(
      • Must have a COMPLETED order for this product
      • One review per customer per product
      • Rating 1–5 required
-     • Review text required, minimum 20 characters
+     • Review text required (see MIN_REVIEW_LEN / MAX_REVIEW_LEN)
    ─────────────────────────────────────────────────────────────────────────── */
 export async function POST(
   req: Request,

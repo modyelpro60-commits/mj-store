@@ -8,7 +8,12 @@ const supabase = createClient(
 );
 
 export async function GET(req: Request) {
-  await requireRole(req, ["admin", "moderator"]);
+  try {
+    await requireRole(req, ["admin", "moderator"]);
+  } catch (err) {
+    if (err instanceof Response) return err;
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
 
   const url = new URL(req.url);
   const period = url.searchParams.get("period") ?? "30d";

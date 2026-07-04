@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { requireRole, type UserRole } from "../../lib/auth/requireAuthContext";
+import { sanitizeOrValue } from "../../lib/security/pgFilter";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -32,7 +33,12 @@ function findCreatedLikeDate(row: Record<string, unknown>): string | null {
 
 export async function GET(req: Request) {
   // Admin + Moderator can view orders
-  await requireRole(req, ORDER_VIEW_ROLES);
+  try {
+    await requireRole(req, ORDER_VIEW_ROLES);
+  } catch (err) {
+    if (err instanceof Response) return err;
+    return NextResponse.json({ success: false, error: "Unauthorized", data: [] }, { status: 401 });
+  }
 
   try {
     const { searchParams } = new URL(req.url);
@@ -46,9 +52,10 @@ export async function GET(req: Request) {
       query = query.eq("status", status);
     }
 
-    if (search) {
+    const safeSearch = sanitizeOrValue(search);
+    if (safeSearch) {
       query = query.or(
-        `customer_name.ilike.%${search}%,customer_email.ilike.%${search}%,product_name.ilike.%${search}%`
+        `customer_name.ilike.%${safeSearch}%,customer_email.ilike.%${safeSearch}%,product_name.ilike.%${safeSearch}%`
       );
     }
 
